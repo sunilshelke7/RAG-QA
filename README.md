@@ -2,18 +2,22 @@
 
 # 🤖 RAG Q&A System
 
-### Retrieval-Augmented Generation with FastAPI & LangChain
+### Production-Ready Retrieval-Augmented Generation with FastAPI & LangChain
 
 [![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-00a393.svg)](https://fastapi.tiangolo.com)
 [![LangChain](https://img.shields.io/badge/LangChain-0.3+-1C3C3C.svg)](https://python.langchain.com)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](#📄-license)
+[![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF.svg)](https://github.com/features/actions)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
+[![AWS](https://img.shields.io/badge/AWS-App%20Runner-FF9900.svg)](https://aws.amazon.com/apprunner/)
 
 [Features](#-features) •
 [Quick Start](#-quick-start) •
 [API Docs](#-api-endpoints) •
-[Testing](#-testing) •
-[Configuration](#️-configuration)
+[Docker](#-docker-deployment) •
+[Deployment](#-deployment) •
+[Testing](#-testing)
 
 <img src="https://raw.githubusercontent.com/PKief/vscode-material-icon-theme/main/icons/folder-app.svg" width="200"/>
 
@@ -23,7 +27,7 @@
 
 ## 📖 Overview
 
-A **RAG (Retrieval-Augmented Generation)** system that enables intelligent Q&A over your documents, built with FastAPI, LangChain, Qdrant Cloud, and OpenAI.
+A **production-ready** RAG (Retrieval-Augmented Generation) system that enables intelligent Q&A over your documents. Built with a modern AI stack, Docker containerization, and automated CI/CD workflows.
 
 - **Project Owner**: Sunil Shelke
 - **Release Date**: December 2, 2026
@@ -34,12 +38,13 @@ RAG combines the power of **retrieval** (finding relevant information) with **ge
 
 ### 🌟 Key Highlights
 
+- 🚀 **Production Ready**: Docker + CI/CD + AWS deployment
 - 🧠 **Smart AI**: Powered by OpenAI GPT-4o-mini & LangChain
 - 📊 **Observable**: LangSmith integration for full tracing
 - ✅ **Evaluated**: RAGAS metrics for answer quality
-- 🔒 **Reliable**: Input validation, structured logging, and error handling
-- ⚡ **Fast**: Async operations and streaming responses
-- 🖥️ **Built-in UI**: Interactive Bootstrap 5 web interface plus Swagger docs
+- 🔒 **Secure**: Non-root Docker, API validation, error handling
+- ⚡ **Fast**: Async operations, streaming responses
+- 📈 **Scalable**: Cloud-native architecture
 
 ---
 
@@ -69,6 +74,7 @@ RAG combines the power of **retrieval** (finding relevant information) with **ge
 - ✅ **Type-safe** Pydantic models
 - ✅ **Comprehensive tests** with pytest
 - ✅ **Hot reload** in development
+- ✅ **CI/CD pipeline** with GitHub Actions
 
 ---
 
@@ -101,6 +107,9 @@ graph LR
 | 🤖 LLM | **GPT-4o-mini** | Answer generation |
 | 📊 Evaluation | **RAGAS** | Quality metrics |
 | 🔍 Observability | **LangSmith** | Tracing & monitoring |
+| 🐳 Container | **Docker** | Containerization |
+| ☁️ Cloud | **AWS App Runner** | Serverless hosting |
+| 🔄 CI/CD | **GitHub Actions** | Automated pipeline |
 
 ---
 
@@ -272,6 +281,84 @@ curl -X POST "http://localhost:8000/query" \
 
 ---
 
+## 🐳 Docker Deployment
+
+### Using Docker Compose (Recommended)
+
+```bash
+# Build and run
+docker-compose up --build
+
+# Run in detached mode
+docker-compose up -d
+
+# View logs
+docker-compose logs -f rag-api
+
+# Stop
+docker-compose down
+```
+
+### Using Docker Directly
+
+```bash
+# Build image
+docker build -t rag-qa-system .
+
+# Run container
+docker run -p 8000:8000 --env-file .env rag-qa-system
+
+# Run with custom port
+docker run -p 3000:8000 --env-file .env rag-qa-system
+```
+
+---
+
+## ☁️ Deployment
+
+### AWS App Runner (Serverless)
+
+Automated deployment with GitHub Actions (`.github/workflows/deploy.yml`):
+
+1️⃣ **Setup AWS Resources**
+```bash
+# Create ECR repository
+aws ecr create-repository --repository-name rag-qa-system --region us-east-1
+
+# Create IAM role for App Runner
+aws iam create-role --role-name AppRunnerECRAccessRole --assume-role-policy-document file://trust-policy.json
+```
+
+2️⃣ **Configure GitHub Secrets**
+
+Add these secrets in `Settings → Secrets and variables → Actions`:
+
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `APP_RUNNER_ECR_ACCESS_ROLE_ARN`
+- `OPENAI_API_KEY`
+- `QDRANT_URL`
+- `QDRANT_API_KEY`
+- `LANGSMITH_API_KEY` (optional)
+
+3️⃣ **Deploy**
+
+```bash
+# Push to main branch
+git push origin main
+
+# GitHub Actions automatically:
+# ✅ Builds Docker image
+# ✅ Pushes to ECR
+# ✅ Deploys to App Runner
+```
+
+4️⃣ **Access Your API**
+
+Your app will be available at: `https://xxxxx.us-east-1.awsapprunner.com`
+
+---
+
 ## 🧪 Testing
 
 ### Run All Tests
@@ -384,6 +471,11 @@ RAG-QA-/
 │   ├── test_documents.py           # Document tests
 │   ├── test_query.py               # API tests
 │   └── test_ragas_evaluator.py     # Evaluation tests
+├── 📁 .github/workflows/           # CI/CD pipelines
+│   ├── ci.yml                      # Continuous Integration
+│   └── deploy.yml                  # Deployment to AWS
+├── Dockerfile                      # Production container
+├── docker-compose.yml              # Local container setup
 ├── pyproject.toml                  # Project config (UV)
 ├── pytest.ini                      # Pytest configuration
 ├── requirements.txt                # Python dependencies
@@ -393,6 +485,41 @@ RAG-QA-/
 ├── .gitignore                      # Git ignore rules
 └── README.md                       # This file
 ```
+
+---
+
+## 🔄 CI/CD Pipeline
+
+### Continuous Integration (`.github/workflows/ci.yml`)
+
+Runs on every push and pull request:
+
+1. ✅ **Code Quality**
+   - Ruff linting
+   - Black formatting check
+2. ✅ **Testing**
+   - Unit tests with pytest
+   - Coverage reports uploaded
+3. ✅ **Docker Build**
+   - Multi-stage build
+   - Container app load verification
+4. ✅ **Security**
+   - Bandit security scan
+   - Dependency vulnerability check (Safety)
+
+### Continuous Deployment (`.github/workflows/deploy.yml`)
+
+Deploys to AWS on push to `main`:
+
+1. 🏗️ **Build & Push**
+   - Build Docker image
+   - Tag with commit SHA + latest
+   - Push to AWS ECR
+2. 🚀 **Deploy**
+   - Update App Runner service
+   - Wait for service stability
+3. ✅ **Verify**
+   - Health check endpoint probe
 
 ---
 
@@ -409,6 +536,7 @@ RAG-QA-/
 ### Tutorials & Guides
 - 🎓 [Building Production RAG Systems](https://www.anthropic.com/research/building-rag-systems)
 - 🚀 [FastAPI Best Practices](https://github.com/zhanymkanov/fastapi-best-practices)
+- 🐳 [Docker Best Practices](https://docs.docker.com/develop/dev-best-practices/)
 
 ---
 
@@ -442,6 +570,8 @@ Built with open-source tools:
 - 🦜 [LangChain](https://python.langchain.com/) - LLM framework
 - 🗄️ [Qdrant](https://qdrant.tech/) - Vector database
 - 🤖 [OpenAI](https://openai.com/) - AI models
+- 🐳 [Docker](https://www.docker.com/) - Containerization
+- ☁️ [AWS](https://aws.amazon.com/) - Cloud infrastructure
 - 📊 [RAGAS](https://docs.ragas.io/) - RAG evaluation
 - 🔍 [LangSmith](https://smith.langchain.com/) - Observability
 
