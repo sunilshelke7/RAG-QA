@@ -12,6 +12,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 [![AWS](https://img.shields.io/badge/AWS-EC2%20%2B%20ECR-FF9900.svg)](https://aws.amazon.com/ec2/)
 
+[Live Demo](#-live-demo) •
 [Features](#-features) •
 [Quick Start](#-quick-start) •
 [API Docs](#-api-endpoints) •
@@ -31,6 +32,37 @@ A **production-ready** RAG (Retrieval-Augmented Generation) system that enables 
 
 - **Project Owner**: Sunil Shelke
 - **Release Date**: December 2, 2026
+
+---
+
+## 🌐 Live Demo
+
+Try the live application deployed on **AWS EC2**:
+
+- 🖥️ **Web UI:** http://54.91.189.189:8000/ *(upload a PDF, TXT, or CSV and ask questions)*
+- 🌐 **Swagger API Docs:** http://54.91.189.189:8000/docs *(test endpoints interactively with **Try it out**)*
+- ❤️ **Health Check:** http://54.91.189.189:8000/health
+- ✅ **Readiness Check (Qdrant DB):** http://54.91.189.189:8000/health/ready
+
+### Quick Test via Terminal (`curl`)
+
+```bash
+# 1. Check health
+curl http://54.91.189.189:8000/health
+
+# 2. Upload a document
+curl -X POST "http://54.91.189.189:8000/documents/upload" \
+  -F "file=@sample.pdf"
+
+# 3. Ask a question
+curl -X POST "http://54.91.189.189:8000/query" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "question": "Summarize the uploaded document",
+    "include_sources": true,
+    "enable_evaluation": false
+  }'
+```
 
 ### 🎯 What is RAG?
 
@@ -125,8 +157,8 @@ graph LR
 
 ```bash
 # Clone repository
-git clone https://github.com/sunilshelke7/RAG-QA-.git
-cd RAG-QA-
+git clone https://github.com/sunilshelke7/RAG-QA.git
+cd RAG-QA
 
 # Install with UV (recommended)
 uv sync
@@ -355,8 +387,8 @@ git push origin main
 
 4️⃣ **Access Your API**
 
-- **Web UI:** `http://<EC2-PUBLIC-IP>:8000/`
-- **Swagger UI:** `http://<EC2-PUBLIC-IP>:8000/docs`
+- **Web UI:** http://54.91.189.189:8000/
+- **Swagger UI:** http://54.91.189.189:8000/docs
 
 ---
 
@@ -443,7 +475,7 @@ uv run mypy app/
 ## 📊 Project Structure
 
 ```text
-RAG-QA-/
+RAG-QA/
 ├── 📁 app/                         # Application code
 │   ├── main.py                     # FastAPI app entry
 │   ├── config.py                   # Configuration
@@ -582,7 +614,7 @@ Built with open-source tools:
 ## 💬 Support
 
 - 👤 **Owner / Maintainer**: Sunil Shelke
-- 💬 **Issues**: [GitHub Issues](https://github.com/sunilshelke7/RAG-QA-/issues)
+- 💬 **Issues**: [GitHub Issues](https://github.com/sunilshelke7/RAG-QA/issues)
 
 ---
 
@@ -592,7 +624,7 @@ Built with open-source tools:
 
 **Maintained by Sunil Shelke**
 
-[Report Bug](https://github.com/sunilshelke7/RAG-QA-/issues) •
-[Request Feature](https://github.com/sunilshelke7/RAG-QA-/issues)
+[Report Bug](https://github.com/sunilshelke7/RAG-QA/issues) •
+[Request Feature](https://github.com/sunilshelke7/RAG-QA/issues)
 
 </div>
