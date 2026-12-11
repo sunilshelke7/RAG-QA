@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](#📄-license)
 [![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF.svg)](https://github.com/features/actions)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![AWS](https://img.shields.io/badge/AWS-App%20Runner-FF9900.svg)](https://aws.amazon.com/apprunner/)
+[![AWS](https://img.shields.io/badge/AWS-EC2%20%2B%20ECR-FF9900.svg)](https://aws.amazon.com/ec2/)
 
 [Features](#-features) •
 [Quick Start](#-quick-start) •
@@ -108,7 +108,7 @@ graph LR
 | 📊 Evaluation | **RAGAS** | Quality metrics |
 | 🔍 Observability | **LangSmith** | Tracing & monitoring |
 | 🐳 Container | **Docker** | Containerization |
-| ☁️ Cloud | **AWS App Runner** | Serverless hosting |
+| ☁️ Cloud | **AWS EC2 & ECR** | Container registry & compute hosting |
 | 🔄 CI/CD | **GitHub Actions** | Automated pipeline |
 
 ---
@@ -287,16 +287,16 @@ curl -X POST "http://localhost:8000/query" \
 
 ```bash
 # Build and run
-docker-compose up --build
+docker compose up --build
 
 # Run in detached mode
-docker-compose up -d
+docker compose up -d
 
 # View logs
-docker-compose logs -f rag-api
+docker compose logs -f rag-api
 
 # Stop
-docker-compose down
+docker compose down
 ```
 
 ### Using Docker Directly
@@ -316,18 +316,16 @@ docker run -p 3000:8000 --env-file .env rag-qa-system
 
 ## ☁️ Deployment
 
-### AWS App Runner (Serverless)
+### Amazon EC2 + ECR (Automated via GitHub Actions)
 
 Automated deployment with GitHub Actions (`.github/workflows/deploy.yml`):
 
 1️⃣ **Setup AWS Resources**
 ```bash
-# Create ECR repository
-aws ecr create-repository --repository-name rag-qa-system --region us-east-1
-
-# Create IAM role for App Runner
-aws iam create-role --role-name AppRunnerECRAccessRole --assume-role-policy-document file://trust-policy.json
+# Ensure ECR repository exists
+aws ecr create-repository --repository-name rag-qa-system-hybrid --region us-east-1
 ```
+Launch an Ubuntu EC2 instance (`us-east-1`, >= 20 GiB EBS) with security group ports **22 (SSH)** and **8000 (TCP)** open.
 
 2️⃣ **Configure GitHub Secrets**
 
@@ -335,7 +333,9 @@ Add these secrets in `Settings → Secrets and variables → Actions`:
 
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
-- `APP_RUNNER_ECR_ACCESS_ROLE_ARN`
+- `EC2_HOST` (EC2 Public IPv4 address)
+- `EC2_USER` (`ubuntu`)
+- `EC2_SSH_KEY` (contents of your `.pem` key file)
 - `OPENAI_API_KEY`
 - `QDRANT_URL`
 - `QDRANT_API_KEY`
@@ -348,14 +348,15 @@ Add these secrets in `Settings → Secrets and variables → Actions`:
 git push origin main
 
 # GitHub Actions automatically:
-# ✅ Builds Docker image
-# ✅ Pushes to ECR
-# ✅ Deploys to App Runner
+# ✅ Builds Docker image & pushes to Amazon ECR
+# ✅ Installs Docker on EC2 if needed & logs in to ECR
+# ✅ Pulls the image, restarts rag-qa-api on port 8000, and checks /health
 ```
 
 4️⃣ **Access Your API**
 
-Your app will be available at: `https://xxxxx.us-east-1.awsapprunner.com`
+- **Web UI:** `http://<EC2-PUBLIC-IP>:8000/`
+- **Swagger UI:** `http://<EC2-PUBLIC-IP>:8000/docs`
 
 ---
 
@@ -474,6 +475,7 @@ RAG-QA-/
 ├── 📁 .github/workflows/           # CI/CD pipelines
 │   ├── ci.yml                      # Continuous Integration
 │   └── deploy.yml                  # Deployment to AWS
+├── .dockerignore                   # Docker build exclusions
 ├── Dockerfile                      # Production container
 ├── docker-compose.yml              # Local container setup
 ├── pyproject.toml                  # Project config (UV)
@@ -509,17 +511,17 @@ Runs on every push and pull request:
 
 ### Continuous Deployment (`.github/workflows/deploy.yml`)
 
-Deploys to AWS on push to `main`:
+Deploys to Amazon EC2 on push to `main`:
 
 1. 🏗️ **Build & Push**
    - Build Docker image
    - Tag with commit SHA + latest
    - Push to AWS ECR
 2. 🚀 **Deploy**
-   - Update App Runner service
-   - Wait for service stability
+   - SSH into EC2, ensure Docker & swap are ready, and log in to ECR
+   - Pull new image and restart `rag-qa-api` container on port 8000
 3. ✅ **Verify**
-   - Health check endpoint probe
+   - Health check endpoint probe on `http://<EC2_HOST>:8000/health`
 
 ---
 

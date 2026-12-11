@@ -1,5 +1,5 @@
 # ==================================================
-# RAG Q&A System - CD Pipeline (ECR + App Runner)
+# RAG Q&A System - CD Pipeline (ECR + Amazon EC2)
 # ==================================================
 
 name: CD - Deploy to AWS
@@ -12,7 +12,7 @@ on:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: rag-qa-system-hybrid
-  APP_RUNNER_SERVICE: rag-qa-service
+  CONTAINER_NAME: rag-qa-api
 
 jobs:
   # ============================================
@@ -22,6 +22,7 @@ jobs:
     name: Build & Push to ECR
     runs-on: ubuntu-latest
     outputs:
+      ecr_registry: ${{ steps.login-ecr.outputs.registry }}
       image_uri: ${{ steps.build-image.outputs.image_uri }}
 
     steps:
@@ -45,31 +46,26 @@ jobs:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          # Build Docker image
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker build \
+            -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG \
+            -t $ECR_REGISTRY/$ECR_REPOSITORY:latest \
+            .
 
-          # Push both tags
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
-          # Output the image URI
           echo "image_uri=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
-
-          echo "✅ Image pushed: $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          echo "Image pushed: $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
   # ============================================
-  # Deploy to App Runner
+  # Deploy to Amazon EC2
   # ============================================
   deploy:
-    name: Deploy to App Runner
+    name: Deploy to EC2
     runs-on: ubuntu-latest
     needs: build-and-push
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -77,45 +73,107 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Deploy to App Runner
-        id: deploy-apprunner
-        uses: awslabs/amazon-app-runner-deploy@main
+      - name: Deploy container to EC2 via SSH
         env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          ECR_REGISTRY: ${{ needs.build-and-push.outputs.ecr_registry }}
+          IMAGE_URI: ${{ needs.build-and-push.outputs.image_uri }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           QDRANT_URL: ${{ secrets.QDRANT_URL }}
           QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
-          LOG_LEVEL: INFO
-          LANGSMITH_TRACING: "true"
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-          LANGSMITH_PROJECT: rag-qa-production
-          LANGSMITH_ENDPOINT: https://api.smith.langchain.com
-        with:
-          service: ${{ env.APP_RUNNER_SERVICE }}
-          image: ${{ needs.build-and-push.outputs.image_uri }}
-          access-role-arn: ${{ secrets.APP_RUNNER_ECR_ACCESS_ROLE_ARN }}
-          region: ${{ env.AWS_REGION }}
-          cpu: 1
-          memory: 2
-          port: 8000
-          wait-for-service-stability-seconds: 300
-          copy-env-vars: |
-            OPENAI_API_KEY
-            QDRANT_URL
-            QDRANT_API_KEY
-            LOG_LEVEL
-            LANGSMITH_TRACING
-            LANGSMITH_API_KEY
-            LANGSMITH_PROJECT
-            LANGSMITH_ENDPOINT
-
-      - name: Output App Runner URL
         run: |
-          echo "🚀 Deployment successful!"
-          echo "App Runner Service URL: ${{ steps.deploy-apprunner.outputs.service-url }}"
+          set -euo pipefail
 
-      - name: Health Check
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "Missing EC2_HOST, EC2_USER, or EC2_SSH_KEY GitHub Secret."
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+
+          cat <<EOF > .env.deploy
+          OPENAI_API_KEY=${OPENAI_API_KEY}
+          QDRANT_URL=${QDRANT_URL}
+          QDRANT_API_KEY=${QDRANT_API_KEY}
+          LOG_LEVEL=INFO
+          LANGSMITH_TRACING=true
+          LANGSMITH_API_KEY=${LANGSMITH_API_KEY}
+          LANGSMITH_PROJECT=rag-qa-production
+          LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+          EOF
+
+          aws ecr get-login-password --region "$AWS_REGION" > .ecr.pass
+          chmod 600 .ecr.pass
+
+          scp -o StrictHostKeyChecking=accept-new -i ~/.ssh/ec2_key .env.deploy "${EC2_USER}@${EC2_HOST}:~/rag-qa.env"
+          scp -o StrictHostKeyChecking=accept-new -i ~/.ssh/ec2_key .ecr.pass "${EC2_USER}@${EC2_HOST}:~/ecr.pass"
+
+          ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/ec2_key "${EC2_USER}@${EC2_HOST}" \
+            "bash -s -- '$CONTAINER_NAME' '$ECR_REGISTRY' '$IMAGE_URI'" <<'ENDSSH'
+          set -euo pipefail
+          trap 'rm -f ~/ecr.pass' EXIT
+
+          CONTAINER_NAME="$1"
+          ECR_REGISTRY="$2"
+          IMAGE_URI="$3"
+
+          if ! command -v docker >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y docker.io curl
+            sudo systemctl enable --now docker
+            sudo usermod -aG docker "$USER"
+          fi
+
+          if [ "$(swapon --show | wc -l)" -eq 0 ] && [ ! -f /swapfile ]; then
+            sudo fallocate -l 2G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
+
+          sudo docker login --username AWS --password-stdin "$ECR_REGISTRY" < ~/ecr.pass
+          rm -f ~/ecr.pass
+
+          sudo docker pull "$IMAGE_URI"
+
+          sudo docker stop "$CONTAINER_NAME" || true
+          sudo docker rm "$CONTAINER_NAME" || true
+
+          sudo docker run -d \
+            --name "$CONTAINER_NAME" \
+            --restart unless-stopped \
+            -p 8000:8000 \
+            --env-file ~/rag-qa.env \
+            "$IMAGE_URI"
+
+          sudo docker image prune -f
+
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:8000/health >/dev/null; then
+              echo "Container is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          sudo docker logs --tail 50 "$CONTAINER_NAME"
+          exit 1
+          ENDSSH
+
+      - name: Clean up runner credentials
+        if: always()
+        run: rm -f ~/.ssh/ec2_key .env.deploy .ecr.pass
+
+      - name: Output EC2 URL & Health Check
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
-          sleep 30
-          SERVICE_URL="${{ steps.deploy-apprunner.outputs.service-url }}"
-          echo "Checking health at: https://$SERVICE_URL/health"
-          curl -f "https://$SERVICE_URL/health" || echo "Health check pending..."
+          echo "Deployment successful!"
+          echo "Web UI: http://${EC2_HOST}:8000/"
+          echo "Swagger Docs: http://${EC2_HOST}:8000/docs"
+          curl -f "http://${EC2_HOST}:8000/health"

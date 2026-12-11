@@ -1,11 +1,10 @@
-version: "3.8"
-
 services:
   rag-api:
     build:
       context: .
       dockerfile: Dockerfile
       target: production
+    image: ${ECR_IMAGE:-rag-qa-system:latest}
     container_name: rag-qa-api
     ports:
       - "8000:8000"
@@ -17,11 +16,11 @@ services:
       - ./sample_data:/app/sample_data:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 15s
 
   # Development service with hot reload
   rag-api-dev:
