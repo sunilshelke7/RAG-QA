@@ -39,30 +39,9 @@ A **production-ready** RAG (Retrieval-Augmented Generation) system that enables 
 
 Try the live application deployed on **AWS EC2**:
 
-- 🖥️ **Web UI:** http://54.91.189.189:8000/ *(upload a PDF, TXT, or CSV and ask questions)*
-- 🌐 **Swagger API Docs:** http://54.91.189.189:8000/docs *(test endpoints interactively with **Try it out**)*
-- ❤️ **Health Check:** http://54.91.189.189:8000/health
-- ✅ **Readiness Check (Qdrant DB):** http://54.91.189.189:8000/health/ready
+- 🖥️ **Live App:** http://54.91.189.189:8000/ *(upload a PDF, TXT, or CSV document and ask questions)*
 
-### Quick Test via Terminal (`curl`)
-
-```bash
-# 1. Check health
-curl http://54.91.189.189:8000/health
-
-# 2. Upload a document
-curl -X POST "http://54.91.189.189:8000/documents/upload" \
-  -F "file=@sample.pdf"
-
-# 3. Ask a question
-curl -X POST "http://54.91.189.189:8000/query" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "question": "Summarize the uploaded document",
-    "include_sources": true,
-    "enable_evaluation": false
-  }'
-```
+---
 
 ### 🎯 What is RAG?
 
@@ -385,10 +364,9 @@ git push origin main
 # ✅ Pulls the image, restarts rag-qa-api on port 8000, and checks /health
 ```
 
-4️⃣ **Access Your API**
+4️⃣ **Access Your App**
 
-- **Web UI:** http://54.91.189.189:8000/
-- **Swagger UI:** http://54.91.189.189:8000/docs
+- **Live App:** http://54.91.189.189:8000/
 
 ---
 
