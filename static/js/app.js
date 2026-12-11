@@ -1,5 +1,5 @@
 /**
- * Main Application Logic for RAG Q&A System Workspace
+ * Main Application Logic for RAG Q&A System
  */
 
 let apiClient;
@@ -14,13 +14,11 @@ document.addEventListener('DOMContentLoaded', function() {
     initializeMobileSidebar();
     initializeDocumentUpload();
     initializeQueryForm();
-    initializeStatusModal();
     initializeCollectionInfo();
     initializeHealthCheck();
     initializeChatDelegation();
     initializeTooltips();
 
-    // Load vector stats right away
     refreshCollectionInfo();
 });
 
@@ -76,7 +74,6 @@ function initializeMobileSidebar() {
  */
 function initializeChatDelegation() {
     document.addEventListener('click', (e) => {
-        // Copy answer or chunk excerpt
         const copyBtn = e.target.closest('.js-copy-text');
         if (copyBtn) {
             const targetType = copyBtn.dataset.copyTarget;
@@ -94,7 +91,6 @@ function initializeChatDelegation() {
             return;
         }
 
-        // Citation pill click -> expand & scroll to source chunk
         const citeBtn = e.target.closest('.js-open-citation');
         if (citeBtn) {
             const targetSelector = citeBtn.dataset.target;
@@ -115,9 +111,11 @@ function initializeChatDelegation() {
 function initializeDocumentUpload() {
     const dropZone = document.getElementById('dropZone');
     const fileInput = document.getElementById('fileInput');
+    const attachBtn = document.getElementById('attachFileBtn');
     const deleteBtn = document.getElementById('deleteCollectionBtn');
 
     dropZone.addEventListener('click', () => fileInput.click());
+    attachBtn?.addEventListener('click', () => fileInput.click());
 
     fileInput.addEventListener('change', (e) => {
         const file = e.target.files[0];
@@ -172,7 +170,7 @@ async function handleFileUpload(file) {
         const { data, error } = await apiClient.uploadDocument(file, (progress) => {
             const pct = Math.round(progress);
             uploadProgressBar.style.width = `${pct}%`;
-            uploadStageLabel.textContent = pct >= 100 ? 'Indexing...' : `${pct}%`;
+            uploadStageLabel.textContent = pct >= 100 ? 'Processing...' : `${pct}%`;
         });
 
         uploadProgress.style.display = 'none';
@@ -182,7 +180,7 @@ async function handleFileUpload(file) {
             showToast(error, 'error');
         } else {
             uploadResult.innerHTML = Components.uploadResult(data);
-            showToast(`Indexed ${data.filename} (${data.chunks_created} chunks)`, 'success');
+            showToast(`Added ${data.filename}`, 'success');
 
             sessionUploads.unshift({
                 filename: data.filename,
@@ -212,21 +210,21 @@ function renderSessionUploads() {
     list.innerHTML = sessionUploads.map((item) => `
         <div class="session-doc-card">
             <div class="d-flex align-items-center gap-2 text-truncate">
-                <i class="bi bi-file-earmark-check-fill text-success flex-shrink-0"></i>
+                <i class="bi bi-file-earmark-check text-success flex-shrink-0"></i>
                 <div class="text-truncate">
                     <div class="fw-medium text-truncate">${escapeHtml(item.filename)}</div>
                     <div class="text-muted-xs">${escapeHtml(item.size)}</div>
                 </div>
             </div>
-            <span class="badge bg-info text-dark flex-shrink-0">${item.chunks} chunks</span>
+            <span class="text-muted-xs flex-shrink-0">${item.chunks} sections</span>
         </div>
     `).join('');
 }
 
 function handleDeleteCollection() {
     showConfirmModal(
-        'Clear Vector Collection',
-        'This permanently deletes all indexed document vectors from Qdrant Cloud. Type DELETE to confirm.',
+        'Clear Uploaded Documents',
+        'This permanently deletes all uploaded documents from your workspace. Type DELETE to confirm.',
         async () => {
             const btn = document.getElementById('deleteCollectionBtn');
             btn.disabled = true;
@@ -236,7 +234,7 @@ function handleDeleteCollection() {
             if (error) {
                 showToast(error, 'error');
             } else {
-                showToast('Collection cleared', 'success');
+                showToast('Documents cleared', 'success');
                 document.getElementById('uploadResult').innerHTML = '';
                 sessionUploads.length = 0;
                 renderSessionUploads();
@@ -258,8 +256,22 @@ function initializeQueryForm() {
     const includeSourcesCheck = document.getElementById('includeSourcesCheck');
     const enableEvaluationCheck = document.getElementById('enableEvaluationCheck');
     const clearBtn = document.getElementById('clearHistoryBtn');
+    const sidebarNewChatBtn = document.getElementById('sidebarNewChatBtn');
 
-    // Mode switcher
+    function resetChat() {
+        document.getElementById('resultsArea').innerHTML = '';
+        document.getElementById('welcomeStage').style.display = 'block';
+        clearBtn.style.display = 'none';
+        questionInput.focus();
+    }
+
+    clearBtn?.addEventListener('click', resetChat);
+    sidebarNewChatBtn?.addEventListener('click', () => {
+        resetChat();
+        document.getElementById('kbSidebar')?.classList.remove('open');
+        document.getElementById('sidebarBackdrop')?.classList.remove('show');
+    });
+
     document.querySelectorAll('#queryModeGroup .mode-pill').forEach((btn) => {
         btn.addEventListener('click', () => {
             document.querySelectorAll('#queryModeGroup .mode-pill').forEach((b) => b.classList.remove('active'));
@@ -286,7 +298,6 @@ function initializeQueryForm() {
         });
     });
 
-    // Starter prompt cards -> click immediately sends
     document.querySelectorAll('.prompt-chip').forEach((chip) => {
         chip.addEventListener('click', () => {
             questionInput.value = chip.dataset.prompt;
@@ -295,7 +306,6 @@ function initializeQueryForm() {
         });
     });
 
-    // Auto-resize textarea + character counter
     questionInput.addEventListener('input', () => {
         questionInput.style.height = 'auto';
         questionInput.style.height = Math.min(questionInput.scrollHeight, 160) + 'px';
@@ -306,18 +316,11 @@ function initializeQueryForm() {
         charCounter.classList.toggle('danger', length > 950);
     });
 
-    // Enter to submit, Shift+Enter for newline
     questionInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             form.requestSubmit();
         }
-    });
-
-    clearBtn.addEventListener('click', () => {
-        document.getElementById('resultsArea').innerHTML = '';
-        document.getElementById('welcomeStage').style.display = 'block';
-        clearBtn.style.display = 'none';
     });
 
     form.addEventListener('submit', async (e) => {
@@ -371,7 +374,6 @@ async function handleQuerySubmit() {
         return;
     }
 
-    // Clear input immediately like real chat apps
     questionInput.value = '';
     questionInput.style.height = 'auto';
     document.getElementById('charCounter').textContent = '0/1000';
@@ -399,7 +401,7 @@ async function handleQuerySubmit() {
 
 async function handleStandardQuery(question, includeSources, enableEvaluation) {
     const aiCard = createTurn(question);
-    aiCard.innerHTML = Components.thinkingSkeleton('Searching Qdrant & generating answer...');
+    aiCard.innerHTML = Components.thinkingSkeleton('Reading documents & thinking...');
 
     const { data, error } = await apiClient.query(question, includeSources, enableEvaluation);
 
@@ -416,7 +418,7 @@ async function handleStandardQuery(question, includeSources, enableEvaluation) {
 
 async function handleSearchQuery(question) {
     const aiCard = createTurn(question);
-    aiCard.innerHTML = Components.thinkingSkeleton('Running semantic vector search...');
+    aiCard.innerHTML = Components.thinkingSkeleton('Searching uploaded documents...');
 
     const { data, error } = await apiClient.searchDocuments(question);
 
@@ -436,7 +438,7 @@ async function handleStreamingQuery(question) {
 
     aiCard.innerHTML = `
         <div class="ai-card-header">
-            <span class="ai-role-label"><i class="bi bi-broadcast me-1"></i>Streaming</span>
+            <span class="ai-role-label">Assistant</span>
             <button type="button" class="copy-btn js-copy-text" data-copy-target="answer">
                 <i class="bi bi-clipboard me-1"></i>Copy
             </button>
@@ -462,94 +464,28 @@ async function handleStreamingQuery(question) {
     answerDiv.innerHTML = Components.formatMarkdown(fullAnswer);
     const copyBtn = aiCard.querySelector('.js-copy-text');
     if (copyBtn) copyBtn.dataset.rawText = fullAnswer;
-    const roleLabel = aiCard.querySelector('.ai-role-label');
-    if (roleLabel) roleLabel.innerHTML = '<i class="bi bi-stars me-1"></i>Assistant (Streamed)';
 }
 
 /**
- * System Status Modal
- */
-function initializeStatusModal() {
-    const modalEl = document.getElementById('systemModal');
-    const refreshBtn = document.getElementById('refreshStatusBtn');
-
-    modalEl?.addEventListener('shown.bs.modal', refreshStatusInfo);
-    refreshBtn?.addEventListener('click', refreshStatusInfo);
-}
-
-async function refreshStatusInfo() {
-    const healthContent = document.getElementById('healthStatusContent');
-    const readinessContent = document.getElementById('readinessStatusContent');
-    const lastUpdated = document.getElementById('lastUpdated');
-    const refreshBtn = document.getElementById('refreshStatusBtn');
-
-    if (refreshBtn) refreshBtn.disabled = true;
-    healthContent.innerHTML = Components.loadingSpinner();
-    readinessContent.innerHTML = Components.loadingSpinner();
-
-    const { data: healthData, error: healthError } = await apiClient.healthCheck();
-    if (healthError) {
-        healthContent.innerHTML = Components.errorAlert(healthError);
-    } else {
-        healthContent.innerHTML = `
-            ${Components.statusItem('Status', healthData.status, 'bg-success')}
-            ${Components.statusItem('Version', healthData.version, 'bg-info text-dark')}
-            ${Components.statusItem('Timestamp', formatTimestamp(healthData.timestamp), 'bg-secondary')}
-        `;
-    }
-
-    const { data: readinessData, error: readinessError } = await apiClient.readinessCheck();
-    if (readinessError) {
-        readinessContent.innerHTML = Components.errorAlert(readinessError);
-    } else {
-        const qdrantStatus = readinessData.qdrant_connected ? 'Connected' : 'Disconnected';
-        const qdrantBadge = readinessData.qdrant_connected ? 'bg-success' : 'bg-danger';
-
-        readinessContent.innerHTML = `
-            ${Components.statusItem('Status', readinessData.status, 'bg-success')}
-            ${Components.statusItem('Qdrant', qdrantStatus, qdrantBadge)}
-            ${readinessData.collection_info ? Components.statusItem('Collection', readinessData.collection_info.name, 'bg-info text-dark') : ''}
-            ${readinessData.collection_info ? Components.statusItem('Vectors', readinessData.collection_info.points_count.toString(), 'bg-primary') : ''}
-        `;
-    }
-
-    lastUpdated.textContent = new Date().toLocaleTimeString();
-    if (refreshBtn) refreshBtn.disabled = false;
-}
-
-/**
- * Collection Info Sidebar Stats
+ * Document count status
  */
 function initializeCollectionInfo() {
     document.getElementById('refreshInfoBtn')?.addEventListener('click', refreshCollectionInfo);
 }
 
 async function refreshCollectionInfo() {
-    const content = document.getElementById('collectionInfoContent');
     const docCountEl = document.getElementById('docCount');
-
     const { data, error } = await apiClient.getCollectionInfo();
 
     if (error) {
-        if (content) content.innerHTML = '';
-        if (docCountEl) docCountEl.textContent = '-';
+        if (docCountEl) docCountEl.textContent = 'Ready';
         return;
     }
 
-    if (docCountEl) docCountEl.textContent = data.total_documents;
-
-    if (content) {
-        const formattedStatus = data.status.charAt(0).toUpperCase() + data.status.slice(1);
-        content.innerHTML = `
-            <div class="mini-stat-box">
-                <div class="mini-stat-val" title="${escapeHtml(data.collection_name)}">${escapeHtml(data.collection_name)}</div>
-                <div class="mini-stat-lbl">Collection</div>
-            </div>
-            <div class="mini-stat-box">
-                <div class="mini-stat-val">${escapeHtml(formattedStatus)}</div>
-                <div class="mini-stat-lbl">Qdrant Index</div>
-            </div>
-        `;
+    if (docCountEl) {
+        docCountEl.textContent = data.total_documents > 0
+            ? `${data.total_documents} indexed`
+            : 'Empty';
     }
 }
 
@@ -563,7 +499,6 @@ function initializeHealthCheck() {
 
 async function updateHealthIndicator() {
     const healthStatus = document.getElementById('healthStatus');
-
     const { data, error } = await apiClient.readinessCheck();
 
     if (error) {
@@ -575,7 +510,7 @@ async function updateHealthIndicator() {
         const isHealthy = data.status === 'ready' && data.qdrant_connected;
         healthStatus.innerHTML = `
             <span class="status-dot ${isHealthy ? 'healthy' : 'unhealthy'}"></span>
-            <span>${isHealthy ? 'System Live' : 'Degraded'}</span>
+            <span>${isHealthy ? 'Online' : 'Busy'}</span>
         `;
     }
 }

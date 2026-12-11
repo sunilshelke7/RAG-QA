@@ -184,15 +184,15 @@ const Components = {
         return `
             <div class="evaluation-card">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="small fw-bold"><i class="bi bi-bar-chart-fill text-info me-1"></i> RAGAS Quality Metrics</span>
+                    <span class="small fw-bold"><i class="bi bi-bar-chart-fill text-success me-1"></i> Answer Quality Score</span>
                     ${evalTime ? `<span class="text-muted-xs">${formatProcessingTime(evalTime)}</span>` : ''}
                 </div>
                 <div class="row g-2">
                     <div class="col-sm-6">
-                        ${this.metricBadge('Faithfulness', evaluation.faithfulness, 'Factual consistency with retrieved context')}
+                        ${this.metricBadge('Groundedness', evaluation.faithfulness, 'How accurately the answer matches your document')}
                     </div>
                     <div class="col-sm-6">
-                        ${this.metricBadge('Answer Relevancy', evaluation.answer_relevancy, 'How directly the answer addresses the question')}
+                        ${this.metricBadge('Relevance', evaluation.answer_relevancy, 'How directly the answer addresses your question')}
                     </div>
                 </div>
             </div>
@@ -263,12 +263,12 @@ const Components = {
         const results = searchData.results || [];
         return `
             <div class="ai-card-header">
-                <span class="ai-role-label"><i class="bi bi-search me-1"></i>Vector Search Results</span>
-                <span class="badge bg-info text-dark">${searchData.count || results.length} matches</span>
+                <span class="ai-role-label"><i class="bi bi-search me-1"></i>Matching Excerpts</span>
+                <span class="badge bg-secondary">${searchData.count || results.length} matches</span>
             </div>
             ${results.length > 0
                 ? this.sourcesPanel(results)
-                : '<div class="text-muted-xs py-2">No matching chunks found in the Qdrant collection.</div>'}
+                : '<div class="text-muted-xs py-2">No matching excerpts found in your uploaded documents.</div>'}
         `;
     },
 
@@ -276,11 +276,11 @@ const Components = {
         return `
             <div class="upload-result">
                 <div class="fw-semibold text-success mb-1">
-                    <i class="bi bi-check-circle-fill me-1"></i>Indexed in Qdrant
+                    <i class="bi bi-check-circle-fill me-1"></i>Ready to chat
                 </div>
                 <div class="d-flex flex-wrap gap-1">
-                    <span class="badge bg-primary text-truncate" style="max-width: 170px;">${escapeHtml(result.filename)}</span>
-                    <span class="badge bg-info text-dark">${result.chunks_created} chunks</span>
+                    <span class="badge bg-secondary text-truncate" style="max-width: 170px;">${escapeHtml(result.filename)}</span>
+                    <span class="badge bg-dark">${result.chunks_created} sections</span>
                 </div>
             </div>
         `;

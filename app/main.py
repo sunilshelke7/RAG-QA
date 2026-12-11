@@ -93,7 +93,7 @@ app.include_router(query.router)
 async def root():
     """Serve the main UI."""
     with open("static/index.html", encoding="utf-8") as f:
-        return f.read()
+        return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache"})
 
 
 @app.exception_handler(Exception)
