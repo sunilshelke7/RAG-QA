@@ -4,43 +4,55 @@
 
 const Components = {
     /**
-     * Create source accordion HTML
+     * Create source accordion HTML with unique IDs per query turn
      * @param {Array} sources - Array of source documents
      * @returns {string} Accordion HTML
      */
     sourceAccordion(sources) {
         if (!sources || sources.length === 0) {
-            return '<div class="empty-state"><p class="text-muted">No sources available</p></div>';
+            return '<div class="empty-state py-3"><p class="text-muted-theme small mb-0">No sources available</p></div>';
         }
 
+        const uid = `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
         const accordionItems = sources.map((source, index) => {
-            const sourceTitle = source.metadata?.source || source.metadata?.filename || 'Unknown Source';
-            const page = source.metadata?.page ? ` (Page ${source.metadata.page})` : '';
+            const sourceTitle = source.metadata?.source || source.metadata?.filename || 'Uploaded Document';
+            const page = source.metadata?.page !== undefined ? ` · Page ${source.metadata.page}` : '';
+            const scoreBadge = source.relevance_score !== undefined
+                ? `<span class="badge bg-info text-dark ms-auto me-2">${(source.relevance_score * 100).toFixed(1)}% match</span>`
+                : '';
+
             const metadata = Object.entries(source.metadata || {})
                 .filter(([key]) => key !== 'source' && key !== 'filename')
-                .map(([key, value]) => `<span class="badge bg-secondary me-1">${key}: ${value}</span>`)
+                .map(([key, value]) => `<span class="badge bg-secondary me-1">${escapeHtml(key)}: ${escapeHtml(String(value))}</span>`)
                 .join('');
 
             return `
                 <div class="accordion-item">
-                    <h2 class="accordion-header" id="heading${index}">
+                    <h2 class="accordion-header" id="${uid}-h-${index}">
                         <button class="accordion-button ${index !== 0 ? 'collapsed' : ''}"
                                 type="button"
                                 data-bs-toggle="collapse"
-                                data-bs-target="#collapse${index}"
+                                data-bs-target="#${uid}-c-${index}"
                                 aria-expanded="${index === 0 ? 'true' : 'false'}"
-                                aria-controls="collapse${index}">
-                            <i class="bi bi-file-text me-2"></i>
-                            ${escapeHtml(sourceTitle)}${page}
+                                aria-controls="${uid}-c-${index}">
+                            <i class="bi bi-file-earmark-text me-2 text-info"></i>
+                            <span>${escapeHtml(sourceTitle)}${escapeHtml(page)}</span>
+                            ${scoreBadge}
                         </button>
                     </h2>
-                    <div id="collapse${index}"
+                    <div id="${uid}-c-${index}"
                          class="accordion-collapse collapse ${index === 0 ? 'show' : ''}"
-                         aria-labelledby="heading${index}"
-                         data-bs-parent="#sourcesAccordion">
+                         aria-labelledby="${uid}-h-${index}"
+                         data-bs-parent="#${uid}">
                         <div class="accordion-body">
                             <pre class="source-content">${escapeHtml(source.content)}</pre>
-                            ${metadata ? `<div class="source-metadata">${metadata}</div>` : ''}
+                            <div class="source-metadata">
+                                <div>${metadata}</div>
+                                <button type="button" class="copy-btn js-copy-text" data-copy-target="prev-pre">
+                                    <i class="bi bi-clipboard me-1"></i>Copy excerpt
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -48,14 +60,14 @@ const Components = {
         }).join('');
 
         return `
-            <div class="accordion" id="sourcesAccordion">
+            <div class="accordion" id="${uid}">
                 ${accordionItems}
             </div>
         `;
     },
 
     /**
-     * Create evaluation display HTML
+     * Create evaluation display HTML with visual progress gauges
      * @param {Object} evaluation - Evaluation scores
      * @returns {string} Evaluation HTML
      */
@@ -65,88 +77,73 @@ const Components = {
         if (evaluation.error) {
             return `
                 <div class="evaluation-section">
-                    <div class="alert alert-warning" role="alert">
+                    <div class="alert alert-warning mb-0" role="alert">
                         <i class="bi bi-exclamation-triangle me-2"></i>
-                        <strong>Evaluation failed:</strong> ${escapeHtml(evaluation.error)}
+                        <strong>Evaluation notice:</strong> ${escapeHtml(evaluation.error)}
                     </div>
                 </div>
             `;
         }
 
-        const faithfulnessScore = evaluation.faithfulness;
-        const relevancyScore = evaluation.answer_relevancy;
         const evalTime = evaluation.evaluation_time_ms;
-
-        const faithfulnessBadge = faithfulnessScore !== null && faithfulnessScore !== undefined
-            ? this.metricBadge('Faithfulness', faithfulnessScore, 'Measures how factually consistent the answer is with the source documents')
-            : '';
-
-        const relevancyBadge = relevancyScore !== null && relevancyScore !== undefined
-            ? this.metricBadge('Answer Relevancy', relevancyScore, 'Measures how relevant the answer is to the question')
-            : '';
 
         return `
             <div class="evaluation-section">
                 <div class="evaluation-card">
-                    <div class="card-title">
-                        <i class="bi bi-bar-chart me-2"></i>
-                        Evaluation Metrics
-                    </div>
-                    <div class="row mt-3">
-                        <div class="col-md-6 mb-2">
-                            ${faithfulnessBadge}
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="card-title mb-0">
+                            <i class="bi bi-bar-chart-fill text-info me-2"></i>
+                            RAGAS Quality Metrics
                         </div>
-                        <div class="col-md-6 mb-2">
-                            ${relevancyBadge}
+                        ${evalTime ? `<span class="text-muted-theme small">Evaluated in ${formatProcessingTime(evalTime)}</span>` : ''}
+                    </div>
+                    <div class="row g-3 mt-1">
+                        <div class="col-md-6">
+                            ${this.metricBadge('Faithfulness', evaluation.faithfulness, 'Measures how factually consistent the answer is with the retrieved source chunks')}
+                        </div>
+                        <div class="col-md-6">
+                            ${this.metricBadge('Answer Relevancy', evaluation.answer_relevancy, 'Measures how directly the answer addresses your question')}
                         </div>
                     </div>
-                    ${evalTime ? `<div class="text-muted small mt-2">Evaluation time: ${formatProcessingTime(evalTime)}</div>` : ''}
                 </div>
             </div>
         `;
     },
 
     /**
-     * Create metric badge HTML
+     * Create metric gauge HTML
      * @param {string} label - Metric label
-     * @param {number} score - Metric score (0-1)
+     * @param {number|null} score - Metric score (0-1)
      * @param {string} tooltip - Tooltip text
-     * @returns {string} Badge HTML
+     * @returns {string} Metric gauge HTML
      */
     metricBadge(label, score, tooltip) {
-        if (score === null || score === undefined) return '';
+        if (score === null || score === undefined || Number.isNaN(score)) {
+            return `
+                <div class="metric-gauge" data-bs-toggle="tooltip" data-bs-placement="top" title="${escapeHtml(tooltip)}">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small fw-semibold">${escapeHtml(label)} <i class="bi bi-info-circle ms-1 text-muted-theme"></i></span>
+                        <span class="badge bg-secondary">N/A</span>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-bar bg-secondary" style="width: 0%"></div>
+                    </div>
+                </div>
+            `;
+        }
 
         const color = getScoreColor(score);
-        const scoreDisplay = score.toFixed(3);
+        const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
 
         return `
-            <div class="metric-badge">
-                <span class="badge bg-${color} d-flex align-items-center justify-content-between"
-                      style="font-size: 0.9rem; padding: 0.5rem 0.75rem; width: 100%;"
-                      data-bs-toggle="tooltip"
-                      data-bs-placement="top"
-                      title="${escapeHtml(tooltip)}">
-                    <span>${escapeHtml(label)}: ${scoreDisplay}</span>
-                    <i class="bi bi-info-circle ms-2 metric-info"></i>
-                </span>
-            </div>
-        `;
-    },
-
-    /**
-     * Create health indicator HTML
-     * @param {Object} status - Health status
-     * @returns {string} Health indicator HTML
-     */
-    healthIndicator(status) {
-        const isHealthy = status.status === 'ready' || status.status === 'healthy';
-        const statusClass = isHealthy ? 'healthy' : 'unhealthy';
-        const statusText = isHealthy ? 'Healthy' : 'Unhealthy';
-
-        return `
-            <div class="health-indicator">
-                <span class="status-dot ${statusClass}"></span>
-                <span class="fw-semibold">${statusText}</span>
+            <div class="metric-gauge" data-bs-toggle="tooltip" data-bs-placement="top" title="${escapeHtml(tooltip)}">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="small fw-semibold">${escapeHtml(label)} <i class="bi bi-info-circle ms-1 text-muted-theme"></i></span>
+                    <span class="badge bg-${color}">${score.toFixed(3)} (${pct}%)</span>
+                </div>
+                <div class="progress">
+                    <div class="progress-bar bg-${color}" role="progressbar" style="width: ${pct}%" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"></div>
+                </div>
             </div>
         `;
     },
@@ -159,10 +156,10 @@ const Components = {
     loadingSpinner(message = 'Loading...') {
         return `
             <div class="text-center py-4">
-                <div class="spinner-border text-primary" role="status">
+                <div class="spinner-border text-info" role="status">
                     <span class="visually-hidden">Loading...</span>
                 </div>
-                <div class="mt-2 text-muted">${escapeHtml(message)}</div>
+                <div class="mt-2 text-muted-theme small">${escapeHtml(message)}</div>
             </div>
         `;
     },
@@ -175,9 +172,9 @@ const Components = {
      */
     emptyState(message, icon = 'inbox') {
         return `
-            <div class="empty-state">
-                <i class="bi bi-${icon}"></i>
-                <p>${escapeHtml(message)}</p>
+            <div class="text-center py-4 text-muted-theme">
+                <i class="bi bi-${escapeHtml(icon)} fs-2 d-block mb-2"></i>
+                <p class="mb-0">${escapeHtml(message)}</p>
             </div>
         `;
     },
@@ -192,29 +189,29 @@ const Components = {
             <div class="upload-result">
                 <div class="result-title">
                     <i class="bi bi-check-circle-fill text-success me-2"></i>
-                    Upload Successful
+                    Indexed in Qdrant Cloud
                 </div>
                 <div class="result-details">
-                    <span class="badge bg-primary">Filename: ${escapeHtml(result.filename)}</span>
-                    <span class="badge bg-info">Chunks: ${result.chunks_created}</span>
-                    <span class="badge bg-secondary">Documents: ${result.document_ids?.length || 0}</span>
+                    <span class="badge bg-primary"><i class="bi bi-file-earmark me-1"></i>${escapeHtml(result.filename)}</span>
+                    <span class="badge bg-info text-dark"><i class="bi bi-grid me-1"></i>${result.chunks_created} chunks</span>
+                    <span class="badge bg-secondary"><i class="bi bi-fingerprint me-1"></i>${result.document_ids?.length || 0} vectors</span>
                 </div>
             </div>
         `;
     },
 
     /**
-     * Create status card HTML
+     * Create status item HTML
      * @param {string} label - Status label
      * @param {string} value - Status value
      * @param {string} badgeClass - Badge color class
-     * @returns {string} Status card HTML
+     * @returns {string} Status item HTML
      */
     statusItem(label, value, badgeClass = 'bg-secondary') {
         return `
             <div class="status-item">
                 <span class="status-label">${escapeHtml(label)}</span>
-                <span class="badge ${badgeClass} status-value">${escapeHtml(value)}</span>
+                <span class="badge ${badgeClass}">${escapeHtml(value)}</span>
             </div>
         `;
     },
@@ -253,34 +250,52 @@ const Components = {
     /**
      * Create answer display HTML
      * @param {Object} queryResult - Query result object
-     * @param {boolean} isStreaming - Whether this is a streaming response
      * @returns {string} Answer display HTML
      */
-    answerDisplay(queryResult, isStreaming = false) {
-        const questionHtml = `
-            <div class="question-text">
-                <strong>Question:</strong> ${escapeHtml(queryResult.question)}
-            </div>
-        `;
-
-        const answerHtml = `
-            <div class="answer-text">${escapeHtml(queryResult.answer)}</div>
-        `;
-
+    answerDisplay(queryResult) {
         const processingTimeHtml = queryResult.processing_time_ms
-            ? `<div class="processing-time">
-                <span class="badge bg-info">
-                    <i class="bi bi-clock me-1"></i>
-                    Processing time: ${formatProcessingTime(queryResult.processing_time_ms)}
-                </span>
-            </div>`
+            ? `<span class="badge bg-secondary">
+                    <i class="bi bi-lightning-charge me-1"></i>
+                    ${formatProcessingTime(queryResult.processing_time_ms)}
+               </span>`
             : '';
 
         return `
             <div class="answer-card">
-                ${questionHtml}
-                ${answerHtml}
-                ${processingTimeHtml}
+                <div class="answer-header">
+                    <p class="question-text">
+                        <i class="bi bi-chat-right-quote me-2 text-info"></i>${escapeHtml(queryResult.question)}
+                    </p>
+                    <div class="d-flex align-items-center gap-2">
+                        ${processingTimeHtml}
+                        <button type="button" class="copy-btn js-copy-text" data-copy-target="answer">
+                            <i class="bi bi-clipboard me-1"></i>Copy
+                        </button>
+                    </div>
+                </div>
+                <div class="answer-text">${escapeHtml(queryResult.answer)}</div>
+            </div>
+        `;
+    },
+
+    /**
+     * Create search-only results HTML
+     * @param {Object} searchData - Search response from /query/search
+     * @returns {string} Search results HTML
+     */
+    searchResultsDisplay(searchData) {
+        const results = searchData.results || [];
+        return `
+            <div class="answer-card">
+                <div class="answer-header">
+                    <p class="question-text">
+                        <i class="bi bi-search me-2 text-info"></i>Semantic Search: ${escapeHtml(searchData.query)}
+                    </p>
+                    <span class="badge bg-info text-dark">${searchData.count || results.length} matches</span>
+                </div>
+                ${results.length > 0
+                    ? this.sourceAccordion(results)
+                    : this.emptyState('No matching chunks found in the vector collection.', 'search')}
             </div>
         `;
     },
@@ -316,5 +331,4 @@ const Components = {
     }
 };
 
-// Export for use in other scripts
 window.Components = Components;

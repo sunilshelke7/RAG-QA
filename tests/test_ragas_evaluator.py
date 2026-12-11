@@ -204,3 +204,24 @@ class TestRAGASEvaluator:
         assert "faithfulness" in result
         assert "answer_relevancy" in result
         assert result["error"] is None
+
+    @pytest.mark.asyncio
+    @patch("app.core.ragas_evaluator.evaluate")
+    async def test_aevaluate_with_nan_scores(self, mock_evaluate):
+        """Test evaluation converts NaN scores to None instead of failing validation."""
+        mock_result = MagicMock()
+        mock_result.to_pandas.return_value.to_dict.return_value = [
+            {"faithfulness": float("nan"), "answer_relevancy": 0.85}
+        ]
+        mock_evaluate.return_value = mock_result
+
+        evaluator = RAGASEvaluator()
+        result = await evaluator.aevaluate(
+            "What is RAG?",
+            "I don't know.",
+            ["Unrelated context"],
+        )
+
+        assert result["faithfulness"] is None
+        assert result["answer_relevancy"] == 0.85
+        assert result["error"] is None

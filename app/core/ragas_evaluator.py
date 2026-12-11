@@ -1,6 +1,7 @@
 """RAGAS evaluation module for RAG quality assessment."""
 
 import asyncio
+import math
 import time
 from typing import Any
 
@@ -91,12 +92,10 @@ class RAGASEvaluator:
 
             evaluation_time_ms = (time.time() - start_time) * 1000
 
-            # Extract scores
+            # Extract scores safely (RAGAS can return NaN for unscorable responses)
             scores = {
-                "faithfulness": float(result["faithfulness"]) if "faithfulness" in result else None,
-                "answer_relevancy": (
-                    float(result["answer_relevancy"]) if "answer_relevancy" in result else None
-                ),
+                "faithfulness": self._safe_score(result.get("faithfulness")),
+                "answer_relevancy": self._safe_score(result.get("answer_relevancy")),
                 "evaluation_time_ms": round(evaluation_time_ms, 2),
                 "error": None,
             }
@@ -168,6 +167,19 @@ class RAGASEvaluator:
 
         # Convert to dictionary and extract scores
         return result.to_pandas().to_dict("records")[0]
+
+    @staticmethod
+    def _safe_score(value: Any) -> float | None:
+        """Convert metric value to a bounded float, or None for missing/NaN values."""
+        if value is None:
+            return None
+        try:
+            score = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(score):
+            return None
+        return max(0.0, min(1.0, score))
 
     def _handle_evaluation_error(self, error: Exception) -> dict[str, Any]:
         """Return safe fallback scores on error.
