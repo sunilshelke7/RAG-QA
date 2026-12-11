@@ -39,7 +39,7 @@ A **production-ready** RAG (Retrieval-Augmented Generation) system that enables 
 
 Try the live application deployed on **AWS EC2**:
 
-- 🖥️ **Live App:** http://54.91.189.189:8000/ *(upload a PDF, TXT, or CSV document and ask questions)*
+- 🖥️ **Live App:** https://54-91-189-189.sslip.io/ *(upload a PDF, TXT, or CSV document and ask questions)*
 
 ---
 
@@ -366,7 +366,7 @@ git push origin main
 
 4️⃣ **Access Your App**
 
-- **Live App:** http://54.91.189.189:8000/
+- **Live App:** https://54-91-189-189.sslip.io/
 
 ---
 
