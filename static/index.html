@@ -16,376 +16,277 @@
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
-    <!-- Custom CSS -->
-    <link href="/static/css/custom.css" rel="stylesheet">
+    <!-- Custom CSS (cache-busted) -->
+    <link href="/static/css/custom.css?v=3" rel="stylesheet">
 </head>
 <body>
-    <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
-    <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
+    <div class="app-shell">
+        <!-- Mobile Sidebar Backdrop -->
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg app-navbar sticky-top">
-        <div class="container">
-            <a class="navbar-brand d-flex align-items-center gap-2" href="#">
-                <span class="brand-icon">
-                    <i class="bi bi-stars"></i>
-                </span>
-                <span class="fw-bold tracking-tight">RAG Q&A System</span>
-            </a>
-
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <div id="healthStatus" class="nav-pill health-indicator">
-                    <span class="status-dot checking"></span>
-                    <span class="fw-semibold">Checking...</span>
+        <!-- Left Sidebar: Knowledge Base & System Telemetry -->
+        <aside class="kb-sidebar" id="kbSidebar">
+            <div class="sidebar-header">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="brand-badge">
+                        <i class="bi bi-stars"></i>
+                    </span>
+                    <div>
+                        <div class="brand-title">RAG Q&amp;A System</div>
+                        <div class="brand-sub">GPT-4o-mini &bull; Qdrant</div>
+                    </div>
                 </div>
-                <span id="collectionBadge" class="nav-pill" title="Indexed chunks in Qdrant Cloud">
-                    <i class="bi bi-database me-1"></i>
-                    <span id="docCount">-</span> vectors
-                </span>
-                <a href="/docs" target="_blank" rel="noopener" class="nav-pill nav-pill-link d-none d-sm-inline-flex" title="Interactive Swagger API Docs">
-                    <i class="bi bi-code-slash me-1"></i>
-                    API Docs
-                </a>
-                <button type="button" id="themeToggleBtn" class="theme-toggle-btn" title="Toggle Light / Dark Mode" aria-label="Toggle theme">
-                    <i class="bi bi-sun-fill" id="themeIcon"></i>
+                <button type="button" class="icon-btn d-lg-none" id="closeSidebarBtn" aria-label="Close sidebar">
+                    <i class="bi bi-x-lg"></i>
                 </button>
             </div>
-        </div>
-    </nav>
 
-    <!-- Main Container -->
-    <main class="container py-4 mb-5 position-relative">
-        <!-- Hero Header -->
-        <section class="hero-card mb-4">
-            <div class="row align-items-center g-3">
-                <div class="col-lg-8">
-                    <div class="hero-badge mb-2">
-                        <i class="bi bi-lightning-charge-fill me-1"></i>
-                        Retrieval-Augmented Generation Workspace
+            <!-- Compact Upload Dropzone -->
+            <div class="sidebar-section">
+                <div class="section-eyebrow">
+                    <span>Knowledge Base</span>
+                    <span class="pill-count" id="collectionBadge">
+                        <span id="docCount">-</span> vectors
+                    </span>
+                </div>
+
+                <div class="drop-zone" id="dropZone">
+                    <input type="file" id="fileInput" class="d-none" accept=".pdf,.txt,.csv">
+                    <div class="drop-icon-ring">
+                        <i class="bi bi-cloud-arrow-up-fill"></i>
                     </div>
-                    <h1 class="hero-title mb-2">Chat with your documents, backed by real sources.</h1>
-                    <p class="hero-subtitle mb-0">
-                        Upload PDF, TXT, or CSV files into Qdrant Cloud, stream answers from GPT-4o-mini, inspect exact chunk citations, and measure quality with RAGAS.
+                    <div class="fw-semibold small">Drop PDF, TXT, or CSV</div>
+                    <div class="text-muted-xs mt-1">or <span class="browse-link">browse from device</span></div>
+                </div>
+
+                <!-- Upload Progress -->
+                <div id="uploadProgress" class="mt-2" style="display: none;">
+                    <div class="d-flex justify-content-between text-muted-xs mb-1">
+                        <span id="uploadFileNameLabel" class="text-truncate me-2">Uploading...</span>
+                        <span id="uploadStageLabel">0%</span>
+                    </div>
+                    <div class="progress progress-slim">
+                        <div id="uploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <div id="uploadResult" class="mt-2"></div>
+            </div>
+
+            <!-- Uploaded Documents & Vector Collection -->
+            <div class="sidebar-section sidebar-scroll">
+                <div class="section-eyebrow">
+                    <span>Session Documents</span>
+                    <button type="button" class="link-action" id="refreshInfoBtn" title="Refresh Qdrant collection stats">
+                        <i class="bi bi-arrow-clockwise"></i> Sync
+                    </button>
+                </div>
+
+                <div id="sessionUploadsList" class="session-docs-list">
+                    <div class="empty-docs-hint" id="emptyDocsHint">
+                        <i class="bi bi-file-earmark-plus"></i>
+                        <span>Upload a document above, or ask questions against already-indexed vectors in Qdrant.</span>
+                    </div>
+                </div>
+
+                <!-- Live Qdrant Stats Mini Grid -->
+                <div id="collectionInfoContent" class="collection-mini-grid mt-3"></div>
+            </div>
+
+            <!-- Sidebar Footer: Live Health & Actions -->
+            <div class="sidebar-footer">
+                <div class="status-row">
+                    <div id="healthStatus" class="health-pill">
+                        <span class="status-dot checking"></span>
+                        <span>Checking...</span>
+                    </div>
+                    <div class="d-flex gap-1">
+                        <button type="button" class="icon-btn" id="openArchitectureBtn" title="System Status & RAG Pipeline" data-bs-toggle="modal" data-bs-target="#systemModal">
+                            <i class="bi bi-activity"></i>
+                        </button>
+                        <button type="button" class="icon-btn text-danger" id="deleteCollectionBtn" title="Clear Qdrant Collection">
+                            <i class="bi bi-trash3"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="workspace-main">
+            <!-- Top Bar -->
+            <header class="workspace-topbar">
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="icon-btn d-lg-none" id="openSidebarBtn" aria-label="Open Knowledge Base">
+                        <i class="bi bi-layout-sidebar"></i>
+                    </button>
+                    <div class="mode-pills" id="queryModeGroup" role="group" aria-label="AI Mode">
+                        <button type="button" class="mode-pill active" data-mode="standard">
+                            <i class="bi bi-stars"></i>
+                            <span>Ask AI</span>
+                        </button>
+                        <button type="button" class="mode-pill" data-mode="stream">
+                            <i class="bi bi-broadcast"></i>
+                            <span>Stream</span>
+                        </button>
+                        <button type="button" class="mode-pill" data-mode="search">
+                            <i class="bi bi-search"></i>
+                            <span>Vector Search</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" id="clearHistoryBtn" class="topbar-btn" style="display: none;" title="New Chat / Clear Thread">
+                        <i class="bi bi-plus-lg"></i>
+                        <span class="d-none sm-inline d-sm-inline">New Chat</span>
+                    </button>
+                    <a href="/docs" target="_blank" rel="noopener" class="topbar-btn d-none d-md-inline-flex" title="FastAPI Swagger UI">
+                        <i class="bi bi-code-slash"></i>
+                        <span>API Docs</span>
+                    </a>
+                    <button type="button" id="themeToggleBtn" class="icon-btn" title="Switch Light / Dark Mode" aria-label="Toggle theme">
+                        <i class="bi bi-sun-fill" id="themeIcon"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Scrollable Chat & Results Feed -->
+            <div class="chat-feed" id="chatFeed">
+                <!-- Welcome / Empty State -->
+                <div class="welcome-stage" id="welcomeStage">
+                    <div class="welcome-orb">
+                        <i class="bi bi-stars"></i>
+                    </div>
+                    <h1 class="welcome-title">Ask anything about your documents</h1>
+                    <p class="welcome-subtitle">
+                        Grounded answers powered by <strong>LangChain</strong>, <strong>Qdrant Cloud</strong> semantic retrieval, <strong>GPT-4o-mini</strong>, and <strong>RAGAS</strong> quality scoring.
                     </p>
-                </div>
-                <div class="col-lg-4">
-                    <div class="hero-steps">
-                        <button type="button" class="step-pill active" id="quickStepUpload">
-                            <span class="step-num">1</span>
-                            <span>Upload Docs</span>
+
+                    <!-- Pipeline Mini Chips -->
+                    <div class="tech-ribbon mb-4">
+                        <span class="tech-chip"><i class="bi bi-file-earmark-pdf"></i> PDF / TXT / CSV</span>
+                        <span class="tech-chip"><i class="bi bi-database-check"></i> Qdrant Cloud</span>
+                        <span class="tech-chip"><i class="bi bi-cpu"></i> text-embedding-3-small</span>
+                        <span class="tech-chip"><i class="bi bi-bar-chart-line"></i> RAGAS Eval</span>
+                    </div>
+
+                    <!-- Interactive Starter Cards -->
+                    <div class="starter-grid">
+                        <button type="button" class="starter-card prompt-chip" data-prompt="Summarize the main topics, purpose, and key points of the uploaded document.">
+                            <div class="starter-icon"><i class="bi bi-file-text"></i></div>
+                            <div class="starter-title">Executive Summary</div>
+                            <div class="starter-desc">Get a structured overview of the uploaded document</div>
                         </button>
-                        <i class="bi bi-chevron-right step-arrow"></i>
-                        <button type="button" class="step-pill" id="quickStepAsk">
-                            <span class="step-num">2</span>
-                            <span>Ask &amp; Verify</span>
+                        <button type="button" class="starter-card prompt-chip" data-prompt="Extract the most important responsibilities, action items, or requirements in bullet points.">
+                            <div class="starter-icon"><i class="bi bi-list-check"></i></div>
+                            <div class="starter-title">Key Takeaways</div>
+                            <div class="starter-desc">Pull out actionable items and core facts</div>
+                        </button>
+                        <button type="button" class="starter-card prompt-chip" data-prompt="List any specific numbers, dates, metrics, or deadlines mentioned in the document.">
+                            <div class="starter-icon"><i class="bi bi-calendar2-week"></i></div>
+                            <div class="starter-title">Metrics &amp; Dates</div>
+                            <div class="starter-desc">Find exact figures, timelines, and constraints</div>
+                        </button>
+                        <button type="button" class="starter-card prompt-chip" data-prompt="Explain the overall workflow, architecture, or process described in the document.">
+                            <div class="starter-icon"><i class="bi bi-diagram-3"></i></div>
+                            <div class="starter-title">Process &amp; Flow</div>
+                            <div class="starter-desc">Break down how the system or process works</div>
                         </button>
                     </div>
                 </div>
-            </div>
-        </section>
 
-        <!-- Pill Navigation -->
-        <div class="tabs-shell mb-4">
-            <ul class="nav nav-pills app-tabs" id="mainTabs" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="documents-tab" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab">
-                        <i class="bi bi-cloud-arrow-up me-2"></i>Documents
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="qa-tab" data-bs-toggle="tab" data-bs-target="#qa" type="button" role="tab">
-                        <i class="bi bi-chat-square-text me-2"></i>Q&amp;A Studio
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="status-tab" data-bs-toggle="tab" data-bs-target="#status" type="button" role="tab">
-                        <i class="bi bi-activity me-2"></i>System Status
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="info-tab" data-bs-toggle="tab" data-bs-target="#info" type="button" role="tab">
-                        <i class="bi bi-layers me-2"></i>Collection Info
-                    </button>
-                </li>
-            </ul>
-        </div>
-
-        <!-- Tab Content -->
-        <div class="tab-content" id="mainTabContent">
-            <!-- Documents Tab -->
-            <div class="tab-pane fade show active" id="documents" role="tabpanel">
-                <div class="row g-4">
-                    <div class="col-lg-8 mx-auto">
-                        <div class="glass-card p-4">
-                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                                <div>
-                                    <h4 class="mb-1 fw-bold">Upload Knowledge Documents</h4>
-                                    <p class="text-muted-theme mb-0 small">Files are split into chunks, embedded with OpenAI, and indexed in Qdrant Cloud.</p>
-                                </div>
-                                <span class="format-badges">
-                                    <span class="format-chip">PDF</span>
-                                    <span class="format-chip">TXT</span>
-                                    <span class="format-chip">CSV</span>
-                                </span>
-                            </div>
-
-                            <!-- Drop Zone -->
-                            <div class="drop-zone" id="dropZone">
-                                <div class="drop-zone-icon">
-                                    <i class="bi bi-cloud-arrow-up-fill"></i>
-                                </div>
-                                <h5 class="fw-semibold mb-1">Drag &amp; Drop your document here</h5>
-                                <p class="text-muted-theme small mb-3">or select a file from your device</p>
-                                <input type="file" id="fileInput" class="d-none" accept=".pdf,.txt,.csv">
-                                <button type="button" class="btn btn-gradient px-4" onclick="document.getElementById('fileInput').click()">
-                                    <i class="bi bi-folder2-open me-2"></i>Browse Files
-                                </button>
-                            </div>
-
-                            <!-- Upload Progress -->
-                            <div id="uploadProgress" class="mt-3" style="display: none;">
-                                <div class="d-flex justify-content-between small mb-1 text-muted-theme">
-                                    <span id="uploadFileNameLabel">Uploading &amp; indexing...</span>
-                                    <span id="uploadStageLabel">Sending file</span>
-                                </div>
-                                <div class="progress progress-modern">
-                                    <div id="uploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%">0%</div>
-                                </div>
-                            </div>
-
-                            <!-- Upload Result -->
-                            <div id="uploadResult" class="mt-3"></div>
-
-                            <!-- Session Upload History -->
-                            <div id="sessionUploadsContainer" class="mt-4" style="display: none;">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <span class="small fw-semibold text-uppercase tracking-wide text-muted-theme">Uploaded This Session</span>
-                                    <button type="button" id="goToQaBtn" class="btn btn-sm btn-outline-accent">
-                                        Ask Questions <i class="bi bi-arrow-right ms-1"></i>
-                                    </button>
-                                </div>
-                                <div id="sessionUploadsList" class="session-uploads-list"></div>
-                            </div>
-
-                            <!-- Delete Collection -->
-                            <div class="danger-zone mt-4 pt-4">
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                                    <div>
-                                        <h6 class="text-danger fw-bold mb-1">
-                                            <i class="bi bi-shield-exclamation me-1"></i>Danger Zone
-                                        </h6>
-                                        <p class="text-muted-theme small mb-0">Permanently clear all indexed vectors from Qdrant Cloud.</p>
-                                    </div>
-                                    <button type="button" id="deleteCollectionBtn" class="btn btn-outline-danger btn-sm px-3">
-                                        <i class="bi bi-trash3 me-1"></i>Delete Collection
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <!-- Dynamic Chat Thread -->
+                <div id="resultsArea" class="chat-thread"></div>
             </div>
 
-            <!-- Q&A Tab -->
-            <div class="tab-pane fade" id="qa" role="tabpanel">
-                <div class="row">
-                    <div class="col-lg-10 mx-auto">
-                        <!-- Query Form Card -->
-                        <div class="glass-card p-4 mb-4">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                                <div>
-                                    <h4 class="mb-1 fw-bold">Ask Your Documents</h4>
-                                    <p class="text-muted-theme small mb-0">Choose Standard Q&amp;A, Live Streaming, or Semantic Vector Search.</p>
-                                </div>
-                                <!-- Mode Selector Pills -->
-                                <div class="mode-switcher" id="queryModeGroup" role="group" aria-label="Query Mode">
-                                    <button type="button" class="mode-btn active" data-mode="standard">
-                                        <i class="bi bi-stars me-1"></i>Standard
-                                    </button>
-                                    <button type="button" class="mode-btn" data-mode="stream">
-                                        <i class="bi bi-broadcast me-1"></i>Stream
-                                    </button>
-                                    <button type="button" class="mode-btn" data-mode="search">
-                                        <i class="bi bi-search me-1"></i>Search Only
-                                    </button>
-                                </div>
-                            </div>
+            <!-- Docked Bottom Composer -->
+            <div class="composer-dock">
+                <form id="queryForm" class="composer-box">
+                    <textarea class="composer-input" id="questionInput" rows="1"
+                              placeholder="Ask a question about your documents... (Enter to send, Shift+Enter for new line)"
+                              maxlength="1000" required></textarea>
 
-                            <!-- Prompt Suggestions -->
-                            <div class="prompt-chips mb-3">
-                                <span class="prompt-chips-label">Try:</span>
-                                <button type="button" class="prompt-chip" data-prompt="Summarize the main topics and purpose of the uploaded document.">
-                                    <i class="bi bi-magic me-1"></i>Summarize document
-                                </button>
-                                <button type="button" class="prompt-chip" data-prompt="What are the key takeaways, responsibilities, or findings mentioned?">
-                                    <i class="bi bi-list-check me-1"></i>Key takeaways
-                                </button>
-                                <button type="button" class="prompt-chip" data-prompt="List any important dates, numbers, metrics, or requirements.">
-                                    <i class="bi bi-calendar-event me-1"></i>Important details
-                                </button>
-                                <button type="button" class="prompt-chip" data-prompt="Explain the main workflow or architecture described in the document.">
-                                    <i class="bi bi-diagram-3 me-1"></i>Explain workflow
-                                </button>
-                            </div>
-
-                            <form id="queryForm">
-                                <div class="mb-2">
-                                    <textarea class="form-control modern-textarea" id="questionInput" rows="3"
-                                              placeholder="Ask anything about your uploaded documents... (Press Ctrl + Enter to send)"
-                                              maxlength="1000" required></textarea>
-                                    <div class="d-flex justify-content-between align-items-center mt-1">
-                                        <small class="text-muted-theme">
-                                            <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to submit
-                                        </small>
-                                        <div id="charCounter" class="char-counter">0 / 1000</div>
-                                    </div>
-                                </div>
-
-                                <!-- Options -->
-                                <div class="query-options">
-                                    <div class="form-check form-switch">
-                                        <input class="form-check-input" type="checkbox" id="includeSourcesCheck" checked>
-                                        <label class="form-check-label" for="includeSourcesCheck">
-                                            Include source citations
-                                        </label>
-                                    </div>
-                                    <div class="form-check form-switch">
-                                        <input class="form-check-input" type="checkbox" id="enableEvaluationCheck">
-                                        <label class="form-check-label" for="enableEvaluationCheck">
-                                            RAGAS quality evaluation
-                                        </label>
-                                    </div>
-                                    <div class="form-check form-switch d-none">
-                                        <input class="form-check-input" type="checkbox" id="useStreamingCheck">
-                                        <label class="form-check-label" for="useStreamingCheck">
-                                            Use streaming
-                                        </label>
-                                    </div>
-                                </div>
-
-                                <!-- Submit & Clear -->
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-                                    <button type="submit" id="submitQueryBtn" class="btn btn-gradient btn-lg px-4">
-                                        <i class="bi bi-send-fill me-2"></i>Ask Question
-                                    </button>
-                                    <button type="button" id="clearHistoryBtn" class="btn btn-outline-secondary btn-sm" style="display: none;">
-                                        <i class="bi bi-eraser me-1"></i>Clear Thread
-                                    </button>
-                                </div>
-                            </form>
+                    <div class="composer-toolbar">
+                        <div class="composer-toggles">
+                            <label class="toggle-chip" for="includeSourcesCheck" title="Attach retrieved source chunks and citations">
+                                <input type="checkbox" id="includeSourcesCheck" checked>
+                                <i class="bi bi-journal-text"></i>
+                                <span>Sources</span>
+                            </label>
+                            <label class="toggle-chip" for="enableEvaluationCheck" title="Score Faithfulness & Answer Relevancy with RAGAS">
+                                <input type="checkbox" id="enableEvaluationCheck">
+                                <i class="bi bi-bar-chart-fill"></i>
+                                <span>RAGAS Eval</span>
+                            </label>
+                            <input class="d-none" type="checkbox" id="useStreamingCheck">
+                            <span id="charCounter" class="char-pill">0/1000</span>
                         </div>
 
-                        <!-- Results Area -->
-                        <div id="resultsArea"></div>
+                        <button type="submit" id="submitQueryBtn" class="send-btn" title="Send message">
+                            <i class="bi bi-arrow-up"></i>
+                        </button>
                     </div>
-                </div>
-            </div>
-
-            <!-- Status Tab -->
-            <div class="tab-pane fade" id="status" role="tabpanel">
-                <div class="row">
-                    <div class="col-lg-9 mx-auto">
-                        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                            <div>
-                                <h4 class="mb-0 fw-bold">System Status &amp; Pipeline</h4>
-                                <small class="text-muted-theme">Live backend health, Qdrant Cloud connectivity, and RAG architecture</small>
-                            </div>
-                            <button type="button" id="refreshStatusBtn" class="btn btn-outline-accent btn-sm px-3">
-                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-                            </button>
-                        </div>
-
-                        <!-- Interactive Pipeline Diagram -->
-                        <div class="glass-card p-3 mb-4">
-                            <div class="pipeline-strip">
-                                <div class="pipeline-node">
-                                    <i class="bi bi-file-earmark-text"></i>
-                                    <span>PDF / TXT / CSV</span>
-                                </div>
-                                <i class="bi bi-arrow-right pipeline-arrow"></i>
-                                <div class="pipeline-node">
-                                    <i class="bi bi-scissors"></i>
-                                    <span>Chunking</span>
-                                </div>
-                                <i class="bi bi-arrow-right pipeline-arrow"></i>
-                                <div class="pipeline-node">
-                                    <i class="bi bi-cpu"></i>
-                                    <span>OpenAI Embeddings</span>
-                                </div>
-                                <i class="bi bi-arrow-right pipeline-arrow"></i>
-                                <div class="pipeline-node">
-                                    <i class="bi bi-database-check"></i>
-                                    <span>Qdrant Cloud</span>
-                                </div>
-                                <i class="bi bi-arrow-right pipeline-arrow"></i>
-                                <div class="pipeline-node">
-                                    <i class="bi bi-stars"></i>
-                                    <span>GPT-4o-mini + RAGAS</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <!-- Health Status Card -->
-                                <div class="status-card h-100" id="healthStatusCard">
-                                    <h5 class="mb-3 fw-semibold">
-                                        <i class="bi bi-heart-pulse-fill text-danger me-2"></i>API Health Check
-                                    </h5>
-                                    <div id="healthStatusContent"></div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <!-- Readiness Status Card -->
-                                <div class="status-card h-100" id="readinessStatusCard">
-                                    <h5 class="mb-3 fw-semibold">
-                                        <i class="bi bi-check-circle-fill text-success me-2"></i>Qdrant Readiness
-                                    </h5>
-                                    <div id="readinessStatusContent"></div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="text-muted-theme text-center mt-3">
-                            <small>
-                                <i class="bi bi-clock me-1"></i>
-                                Last updated: <span id="lastUpdated">Never</span>
-                            </small>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Collection Info Tab -->
-            <div class="tab-pane fade" id="info" role="tabpanel">
-                <div class="row">
-                    <div class="col-lg-9 mx-auto">
-                        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-                            <div>
-                                <h4 class="mb-0 fw-bold">Vector Collection Overview</h4>
-                                <small class="text-muted-theme">Live statistics from your Qdrant Cloud vector index</small>
-                            </div>
-                            <button type="button" id="refreshInfoBtn" class="btn btn-outline-accent btn-sm px-3">
-                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-                            </button>
-                        </div>
-
-                        <!-- Collection Stats -->
-                        <div id="collectionInfoContent" class="row g-3"></div>
-                    </div>
+                </form>
+                <div class="composer-footnote">
+                    Built by <strong>Sunil Shelke</strong> &bull;
+                    <a href="https://github.com/sunilshelke7/RAG-QA" target="_blank" rel="noopener">GitHub</a> &bull;
+                    <a href="/docs" target="_blank" rel="noopener">Swagger API</a>
                 </div>
             </div>
         </div>
-    </main>
+    </div>
 
-    <!-- Footer -->
-    <footer class="container text-center text-muted-theme py-4 border-top app-footer">
-        <small>
-            RAG Q&amp;A System &bull; Built by <strong>Sunil Shelke</strong> &bull;
-            <a href="https://github.com/sunilshelke7/RAG-QA" target="_blank" rel="noopener" class="footer-link">GitHub</a> &bull;
-            <a href="/docs" target="_blank" rel="noopener" class="footer-link">Swagger UI</a>
-        </small>
-    </footer>
+    <!-- System Status & Pipeline Modal -->
+    <div class="modal fade" id="systemModal" tabindex="-1" aria-labelledby="systemModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="systemModalLabel">
+                        <i class="bi bi-activity text-info me-2"></i>System Telemetry &amp; RAG Pipeline
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="pipeline-strip mb-4">
+                        <div class="pipeline-node"><i class="bi bi-file-earmark-text"></i><span>Docs</span></div>
+                        <i class="bi bi-arrow-right pipeline-arrow"></i>
+                        <div class="pipeline-node"><i class="bi bi-scissors"></i><span>Chunker</span></div>
+                        <i class="bi bi-arrow-right pipeline-arrow"></i>
+                        <div class="pipeline-node"><i class="bi bi-cpu"></i><span>Embeddings</span></div>
+                        <i class="bi bi-arrow-right pipeline-arrow"></i>
+                        <div class="pipeline-node"><i class="bi bi-database-check"></i><span>Qdrant</span></div>
+                        <i class="bi bi-arrow-right pipeline-arrow"></i>
+                        <div class="pipeline-node"><i class="bi bi-stars"></i><span>GPT-4o-mini</span></div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="status-card h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-heart-pulse-fill text-danger me-2"></i>API Health</h6>
+                                <div id="healthStatusContent"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="status-card h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-check-circle-fill text-success me-2"></i>Qdrant Readiness</h6>
+                                <div id="readinessStatusContent"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-center text-muted-xs mt-3">
+                        Last synced: <span id="lastUpdated">Never</span>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="refreshStatusBtn" class="btn btn-outline-accent btn-sm">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Toast Container -->
     <div id="toastContainer" aria-live="polite" aria-atomic="true"></div>
@@ -393,10 +294,10 @@
     <!-- Bootstrap 5 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 
-    <!-- Our JavaScript files -->
-    <script src="/static/js/utils.js"></script>
-    <script src="/static/js/api.js"></script>
-    <script src="/static/js/components.js"></script>
-    <script src="/static/js/app.js"></script>
+    <!-- App Scripts (cache-busted) -->
+    <script src="/static/js/utils.js?v=3"></script>
+    <script src="/static/js/api.js?v=3"></script>
+    <script src="/static/js/components.js?v=3"></script>
+    <script src="/static/js/app.js?v=3"></script>
 </body>
 </html>

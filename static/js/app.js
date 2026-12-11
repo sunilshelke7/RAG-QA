@@ -1,5 +1,5 @@
 /**
- * Main Application Logic for RAG Q&A System
+ * Main Application Logic for RAG Q&A System Workspace
  */
 
 let apiClient;
@@ -11,17 +11,16 @@ document.addEventListener('DOMContentLoaded', function() {
     apiClient = new APIClient();
 
     initializeTheme();
-    initializeQuickNavigation();
+    initializeMobileSidebar();
     initializeDocumentUpload();
     initializeQueryForm();
-    initializeStatusTab();
+    initializeStatusModal();
     initializeCollectionInfo();
     initializeHealthCheck();
-    initializeCopyHandlers();
+    initializeChatDelegation();
     initializeTooltips();
-    setupTabListeners();
 
-    // Populate navbar vector count immediately on page load
+    // Load vector stats right away
     refreshCollectionInfo();
 });
 
@@ -49,62 +48,76 @@ function initializeTheme() {
 }
 
 /**
- * Hero step pills & Go-to-QA CTA
+ * Mobile Sidebar Drawer controls
  */
-function initializeQuickNavigation() {
-    const uploadStep = document.getElementById('quickStepUpload');
-    const askStep = document.getElementById('quickStepAsk');
-    const goToQaBtn = document.getElementById('goToQaBtn');
+function initializeMobileSidebar() {
+    const sidebar = document.getElementById('kbSidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const openBtn = document.getElementById('openSidebarBtn');
+    const closeBtn = document.getElementById('closeSidebarBtn');
 
-    uploadStep.addEventListener('click', () => {
-        bootstrap.Tab.getOrCreateInstance(document.getElementById('documents-tab')).show();
-    });
-
-    askStep.addEventListener('click', () => {
-        bootstrap.Tab.getOrCreateInstance(document.getElementById('qa-tab')).show();
-        document.getElementById('questionInput').focus();
-    });
-
-    if (goToQaBtn) {
-        goToQaBtn.addEventListener('click', () => {
-            bootstrap.Tab.getOrCreateInstance(document.getElementById('qa-tab')).show();
-            document.getElementById('questionInput').focus();
-        });
+    function openSidebar() {
+        sidebar.classList.add('open');
+        backdrop.classList.add('show');
     }
+
+    function closeSidebar() {
+        sidebar.classList.remove('open');
+        backdrop.classList.remove('show');
+    }
+
+    openBtn?.addEventListener('click', openSidebar);
+    closeBtn?.addEventListener('click', closeSidebar);
+    backdrop?.addEventListener('click', closeSidebar);
 }
 
 /**
- * Event delegation for Copy Answer & Copy Chunk buttons
+ * Event delegation for Copy buttons & Citation pills
  */
-function initializeCopyHandlers() {
+function initializeChatDelegation() {
     document.addEventListener('click', (e) => {
-        const btn = e.target.closest('.js-copy-text');
-        if (!btn) return;
+        // Copy answer or chunk excerpt
+        const copyBtn = e.target.closest('.js-copy-text');
+        if (copyBtn) {
+            const targetType = copyBtn.dataset.copyTarget;
+            let text = '';
 
-        const targetType = btn.dataset.copyTarget;
-        let text = '';
+            if (targetType === 'answer') {
+                text = copyBtn.dataset.rawText || copyBtn.closest('.ai-card')?.querySelector('.answer-markdown')?.textContent || '';
+            } else if (targetType === 'prev-pre') {
+                text = copyBtn.closest('.accordion-body')?.querySelector('pre.source-content')?.textContent || '';
+            }
 
-        if (targetType === 'answer') {
-            const card = btn.closest('.answer-card');
-            text = card?.querySelector('.answer-text')?.textContent || '';
-        } else if (targetType === 'prev-pre') {
-            const body = btn.closest('.accordion-body');
-            text = body?.querySelector('pre.source-content')?.textContent || '';
+            if (text) {
+                copyToClipboard(text);
+            }
+            return;
         }
 
-        if (text) {
-            copyToClipboard(text);
+        // Citation pill click -> expand & scroll to source chunk
+        const citeBtn = e.target.closest('.js-open-citation');
+        if (citeBtn) {
+            const targetSelector = citeBtn.dataset.target;
+            const collapseEl = document.querySelector(targetSelector);
+            if (collapseEl) {
+                bootstrap.Collapse.getOrCreateInstance(collapseEl).show();
+                setTimeout(() => {
+                    collapseEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }, 150);
+            }
         }
     });
 }
 
 /**
- * Initialize document upload functionality
+ * Document upload & drag-and-drop
  */
 function initializeDocumentUpload() {
     const dropZone = document.getElementById('dropZone');
     const fileInput = document.getElementById('fileInput');
     const deleteBtn = document.getElementById('deleteCollectionBtn');
+
+    dropZone.addEventListener('click', () => fileInput.click());
 
     fileInput.addEventListener('change', (e) => {
         const file = e.target.files[0];
@@ -126,7 +139,6 @@ function initializeDocumentUpload() {
     dropZone.addEventListener('drop', (e) => {
         e.preventDefault();
         dropZone.classList.remove('drag-over');
-
         const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) {
             handleFileUpload(files[0]);
@@ -136,9 +148,6 @@ function initializeDocumentUpload() {
     deleteBtn.addEventListener('click', handleDeleteCollection);
 }
 
-/**
- * Handle file upload
- */
 async function handleFileUpload(file) {
     const uploadResult = document.getElementById('uploadResult');
     const uploadProgress = document.getElementById('uploadProgress');
@@ -155,19 +164,15 @@ async function handleFileUpload(file) {
     }
 
     uploadProgress.style.display = 'block';
-    uploadFileNameLabel.textContent = `${file.name} (${formatFileSize(file.size)})`;
-    uploadStageLabel.textContent = 'Uploading...';
+    uploadFileNameLabel.textContent = file.name;
+    uploadStageLabel.textContent = '0%';
     uploadProgressBar.style.width = '0%';
-    uploadProgressBar.textContent = '0%';
 
     try {
         const { data, error } = await apiClient.uploadDocument(file, (progress) => {
-            const percent = Math.round(progress);
-            uploadProgressBar.style.width = `${percent}%`;
-            uploadProgressBar.textContent = `${percent}%`;
-            if (percent >= 100) {
-                uploadStageLabel.textContent = 'Chunking & indexing vectors...';
-            }
+            const pct = Math.round(progress);
+            uploadProgressBar.style.width = `${pct}%`;
+            uploadStageLabel.textContent = pct >= 100 ? 'Indexing...' : `${pct}%`;
         });
 
         uploadProgress.style.display = 'none';
@@ -177,7 +182,7 @@ async function handleFileUpload(file) {
             showToast(error, 'error');
         } else {
             uploadResult.innerHTML = Components.uploadResult(data);
-            showToast(`Successfully uploaded ${data.filename}`, 'success');
+            showToast(`Indexed ${data.filename} (${data.chunks_created} chunks)`, 'success');
 
             sessionUploads.unshift({
                 filename: data.filename,
@@ -195,47 +200,43 @@ async function handleFileUpload(file) {
 }
 
 function renderSessionUploads() {
-    const container = document.getElementById('sessionUploadsContainer');
     const list = document.getElementById('sessionUploadsList');
+    const hint = document.getElementById('emptyDocsHint');
 
     if (sessionUploads.length === 0) {
-        container.style.display = 'none';
         list.innerHTML = '';
+        if (hint) list.appendChild(hint);
         return;
     }
 
-    container.style.display = 'block';
     list.innerHTML = sessionUploads.map((item) => `
-        <div class="session-upload-item">
-            <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-file-earmark-check text-success"></i>
-                <span class="fw-medium">${escapeHtml(item.filename)}</span>
-                <span class="text-muted-theme small">(${escapeHtml(item.size)})</span>
+        <div class="session-doc-card">
+            <div class="d-flex align-items-center gap-2 text-truncate">
+                <i class="bi bi-file-earmark-check-fill text-success flex-shrink-0"></i>
+                <div class="text-truncate">
+                    <div class="fw-medium text-truncate">${escapeHtml(item.filename)}</div>
+                    <div class="text-muted-xs">${escapeHtml(item.size)}</div>
+                </div>
             </div>
-            <span class="badge bg-info text-dark">${item.chunks} chunks</span>
+            <span class="badge bg-info text-dark flex-shrink-0">${item.chunks} chunks</span>
         </div>
     `).join('');
 }
 
-/**
- * Handle delete collection
- */
 function handleDeleteCollection() {
     showConfirmModal(
-        'Delete Collection',
-        'This will permanently delete all documents from the collection. This action cannot be undone. Type DELETE to confirm.',
+        'Clear Vector Collection',
+        'This permanently deletes all indexed document vectors from Qdrant Cloud. Type DELETE to confirm.',
         async () => {
             const btn = document.getElementById('deleteCollectionBtn');
-            setButtonLoading(btn, true, 'Deleting...');
-
+            btn.disabled = true;
             const { error } = await apiClient.deleteCollection();
-
-            setButtonLoading(btn, false);
+            btn.disabled = false;
 
             if (error) {
                 showToast(error, 'error');
             } else {
-                showToast('Collection deleted successfully', 'success');
+                showToast('Collection cleared', 'success');
                 document.getElementById('uploadResult').innerHTML = '';
                 sessionUploads.length = 0;
                 renderSessionUploads();
@@ -247,7 +248,7 @@ function handleDeleteCollection() {
 }
 
 /**
- * Initialize query form, mode selector, chips, and shortcuts
+ * Query Form, Mode Pills, Auto-Resize Composer & Starter Cards
  */
 function initializeQueryForm() {
     const form = document.getElementById('queryForm');
@@ -256,13 +257,12 @@ function initializeQueryForm() {
     const useStreamingCheck = document.getElementById('useStreamingCheck');
     const includeSourcesCheck = document.getElementById('includeSourcesCheck');
     const enableEvaluationCheck = document.getElementById('enableEvaluationCheck');
-    const submitBtn = document.getElementById('submitQueryBtn');
     const clearBtn = document.getElementById('clearHistoryBtn');
 
-    // Mode switcher buttons
-    document.querySelectorAll('#queryModeGroup .mode-btn').forEach((btn) => {
+    // Mode switcher
+    document.querySelectorAll('#queryModeGroup .mode-pill').forEach((btn) => {
         btn.addEventListener('click', () => {
-            document.querySelectorAll('#queryModeGroup .mode-btn').forEach((b) => b.classList.remove('active'));
+            document.querySelectorAll('#queryModeGroup .mode-pill').forEach((b) => b.classList.remove('active'));
             btn.classList.add('active');
             currentQueryMode = btn.dataset.mode;
 
@@ -272,43 +272,43 @@ function initializeQueryForm() {
                 includeSourcesCheck.disabled = true;
                 enableEvaluationCheck.checked = false;
                 enableEvaluationCheck.disabled = true;
-                submitBtn.innerHTML = '<i class="bi bi-broadcast me-2"></i>Stream Answer';
             } else if (currentQueryMode === 'search') {
                 useStreamingCheck.checked = false;
                 includeSourcesCheck.disabled = true;
                 enableEvaluationCheck.checked = false;
                 enableEvaluationCheck.disabled = true;
-                submitBtn.innerHTML = '<i class="bi bi-search me-2"></i>Search Documents';
             } else {
                 useStreamingCheck.checked = false;
                 includeSourcesCheck.disabled = false;
                 includeSourcesCheck.checked = true;
                 enableEvaluationCheck.disabled = false;
-                submitBtn.innerHTML = '<i class="bi bi-send-fill me-2"></i>Ask Question';
             }
         });
     });
 
-    // Prompt suggestion chips
+    // Starter prompt cards -> click immediately sends
     document.querySelectorAll('.prompt-chip').forEach((chip) => {
         chip.addEventListener('click', () => {
             questionInput.value = chip.dataset.prompt;
             questionInput.dispatchEvent(new Event('input'));
-            questionInput.focus();
+            form.requestSubmit();
         });
     });
 
-    // Character counter
+    // Auto-resize textarea + character counter
     questionInput.addEventListener('input', () => {
+        questionInput.style.height = 'auto';
+        questionInput.style.height = Math.min(questionInput.scrollHeight, 160) + 'px';
+
         const length = questionInput.value.length;
-        charCounter.textContent = `${length} / 1000`;
+        charCounter.textContent = `${length}/1000`;
         charCounter.classList.toggle('warning', length > 850 && length <= 950);
         charCounter.classList.toggle('danger', length > 950);
     });
 
-    // Ctrl+Enter / Cmd+Enter submit
+    // Enter to submit, Shift+Enter for newline
     questionInput.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             form.requestSubmit();
         }
@@ -316,6 +316,7 @@ function initializeQueryForm() {
 
     clearBtn.addEventListener('click', () => {
         document.getElementById('resultsArea').innerHTML = '';
+        document.getElementById('welcomeStage').style.display = 'block';
         clearBtn.style.display = 'none';
     });
 
@@ -325,14 +326,41 @@ function initializeQueryForm() {
     });
 }
 
-/**
- * Handle query submission across all 3 modes
- */
+function createTurn(question) {
+    const welcome = document.getElementById('welcomeStage');
+    const resultsArea = document.getElementById('resultsArea');
+    const clearBtn = document.getElementById('clearHistoryBtn');
+
+    if (welcome) welcome.style.display = 'none';
+    clearBtn.style.display = 'inline-flex';
+
+    const turn = document.createElement('div');
+    turn.className = 'chat-turn';
+    turn.innerHTML = `
+        <div class="user-bubble-row">
+            <div class="user-bubble">${escapeHtml(question)}</div>
+        </div>
+        <div class="assistant-row">
+            <div class="ai-avatar"><i class="bi bi-stars"></i></div>
+            <div class="ai-card"></div>
+        </div>
+    `;
+
+    resultsArea.appendChild(turn);
+    scrollChatToBottom();
+
+    return turn.querySelector('.ai-card');
+}
+
+function scrollChatToBottom() {
+    const chatFeed = document.getElementById('chatFeed');
+    chatFeed.scrollTo({ top: chatFeed.scrollHeight, behavior: 'smooth' });
+}
+
 async function handleQuerySubmit() {
     const questionInput = document.getElementById('questionInput');
     const question = questionInput.value.trim();
     const submitBtn = document.getElementById('submitQueryBtn');
-    const clearBtn = document.getElementById('clearHistoryBtn');
 
     const includeSources = document.getElementById('includeSourcesCheck').checked;
     const enableEvaluation = document.getElementById('enableEvaluationCheck').checked;
@@ -343,7 +371,13 @@ async function handleQuerySubmit() {
         return;
     }
 
-    setButtonLoading(submitBtn, true, currentQueryMode === 'search' ? 'Searching...' : 'Thinking...');
+    // Clear input immediately like real chat apps
+    questionInput.value = '';
+    questionInput.style.height = 'auto';
+    document.getElementById('charCounter').textContent = '0/1000';
+
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
 
     try {
         if (currentQueryMode === 'stream') {
@@ -353,133 +387,94 @@ async function handleQuerySubmit() {
         } else {
             await handleStandardQuery(question, includeSources, enableEvaluation);
         }
-        clearBtn.style.display = 'inline-block';
     } catch (err) {
-        prependTurnCard(Components.errorAlert(err.message));
+        const aiCard = createTurn(question);
+        aiCard.innerHTML = Components.errorAlert(err.message);
         showToast('Query failed', 'error');
     } finally {
-        setButtonLoading(submitBtn, false);
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="bi bi-arrow-up"></i>';
     }
 }
 
-function prependTurnCard(innerHtml) {
-    const resultsArea = document.getElementById('resultsArea');
-    const wrapper = document.createElement('div');
-    wrapper.className = 'qa-turn-card';
-    wrapper.innerHTML = innerHtml;
-    resultsArea.prepend(wrapper);
-    return wrapper;
-}
-
-/**
- * Handle standard Q&A query
- */
 async function handleStandardQuery(question, includeSources, enableEvaluation) {
-    const turnCard = prependTurnCard(Components.loadingSpinner('Retrieving context and generating answer...'));
+    const aiCard = createTurn(question);
+    aiCard.innerHTML = Components.thinkingSkeleton('Searching Qdrant & generating answer...');
 
     const { data, error } = await apiClient.query(question, includeSources, enableEvaluation);
 
     if (error) {
-        turnCard.innerHTML = Components.errorAlert(error);
+        aiCard.innerHTML = Components.errorAlert(error);
         showToast(error, 'error');
         return;
     }
 
-    let html = Components.answerDisplay(data);
-
-    if (includeSources && data.sources && data.sources.length > 0) {
-        html += `
-            <div class="sources-section">
-                <div class="section-title">
-                    <i class="bi bi-file-text me-1"></i>
-                    Retrieved Sources (${data.sources.length})
-                </div>
-                ${Components.sourceAccordion(data.sources)}
-            </div>
-        `;
-    }
-
-    if (enableEvaluation && data.evaluation) {
-        html += Components.evaluationDisplay(data.evaluation);
-    }
-
-    turnCard.innerHTML = html;
+    aiCard.innerHTML = Components.answerCard(data);
     initializeTooltips();
-    scrollToElement(turnCard);
-    showToast('Answer generated successfully', 'success');
+    scrollChatToBottom();
 }
 
-/**
- * Handle semantic search only
- */
 async function handleSearchQuery(question) {
-    const turnCard = prependTurnCard(Components.loadingSpinner('Searching Qdrant vector index...'));
+    const aiCard = createTurn(question);
+    aiCard.innerHTML = Components.thinkingSkeleton('Running semantic vector search...');
 
     const { data, error } = await apiClient.searchDocuments(question);
 
     if (error) {
-        turnCard.innerHTML = Components.errorAlert(error);
+        aiCard.innerHTML = Components.errorAlert(error);
         showToast(error, 'error');
         return;
     }
 
-    turnCard.innerHTML = Components.searchResultsDisplay(data);
-    scrollToElement(turnCard);
-    showToast(`Found ${data.count || 0} matching chunks`, 'success');
+    aiCard.innerHTML = Components.searchCard(data);
+    scrollChatToBottom();
 }
 
-/**
- * Handle streaming query
- */
 async function handleStreamingQuery(question) {
+    const aiCard = createTurn(question);
     const streamId = `stream-${Date.now()}`;
-    const turnCard = prependTurnCard(`
-        <div class="answer-card">
-            <div class="answer-header">
-                <p class="question-text">
-                    <i class="bi bi-broadcast me-2 text-info"></i>${escapeHtml(question)}
-                </p>
-                <div class="d-flex align-items-center gap-2">
-                    <span class="badge bg-info text-dark stream-badge">
-                        Streaming${Components.streamingIndicator()}
-                    </span>
-                    <button type="button" class="copy-btn js-copy-text" data-copy-target="answer">
-                        <i class="bi bi-clipboard me-1"></i>Copy
-                    </button>
-                </div>
-            </div>
-            <div class="answer-text" id="${streamId}">${Components.streamingCursor()}</div>
+
+    aiCard.innerHTML = `
+        <div class="ai-card-header">
+            <span class="ai-role-label"><i class="bi bi-broadcast me-1"></i>Streaming</span>
+            <button type="button" class="copy-btn js-copy-text" data-copy-target="answer">
+                <i class="bi bi-clipboard me-1"></i>Copy
+            </button>
         </div>
-    `);
+        <div class="answer-markdown" id="${streamId}">${Components.streamingCursor()}</div>
+    `;
 
     const answerDiv = document.getElementById(streamId);
     let fullAnswer = '';
 
     const { error } = await apiClient.queryStream(question, (chunk) => {
         fullAnswer += chunk;
-        answerDiv.innerHTML = escapeHtml(fullAnswer) + Components.streamingCursor();
+        answerDiv.innerHTML = Components.formatMarkdown(fullAnswer) + Components.streamingCursor();
+        scrollChatToBottom();
     });
 
     if (error) {
-        turnCard.innerHTML = Components.errorAlert(error);
+        aiCard.innerHTML = Components.errorAlert(error);
         showToast(error, 'error');
         return;
     }
 
-    answerDiv.innerHTML = escapeHtml(fullAnswer);
-    const badge = turnCard.querySelector('.stream-badge');
-    if (badge) {
-        badge.className = 'badge bg-success';
-        badge.textContent = 'Streamed';
-    }
-    showToast('Answer generated successfully', 'success');
+    answerDiv.innerHTML = Components.formatMarkdown(fullAnswer);
+    const copyBtn = aiCard.querySelector('.js-copy-text');
+    if (copyBtn) copyBtn.dataset.rawText = fullAnswer;
+    const roleLabel = aiCard.querySelector('.ai-role-label');
+    if (roleLabel) roleLabel.innerHTML = '<i class="bi bi-stars me-1"></i>Assistant (Streamed)';
 }
 
 /**
- * Initialize status tab
+ * System Status Modal
  */
-function initializeStatusTab() {
-    document.getElementById('refreshStatusBtn').addEventListener('click', refreshStatusInfo);
+function initializeStatusModal() {
+    const modalEl = document.getElementById('systemModal');
+    const refreshBtn = document.getElementById('refreshStatusBtn');
+
+    modalEl?.addEventListener('shown.bs.modal', refreshStatusInfo);
+    refreshBtn?.addEventListener('click', refreshStatusInfo);
 }
 
 async function refreshStatusInfo() {
@@ -488,7 +483,7 @@ async function refreshStatusInfo() {
     const lastUpdated = document.getElementById('lastUpdated');
     const refreshBtn = document.getElementById('refreshStatusBtn');
 
-    setButtonLoading(refreshBtn, true, 'Refreshing...');
+    if (refreshBtn) refreshBtn.disabled = true;
     healthContent.innerHTML = Components.loadingSpinner();
     readinessContent.innerHTML = Components.loadingSpinner();
 
@@ -512,62 +507,54 @@ async function refreshStatusInfo() {
 
         readinessContent.innerHTML = `
             ${Components.statusItem('Status', readinessData.status, 'bg-success')}
-            ${Components.statusItem('Qdrant Connection', qdrantStatus, qdrantBadge)}
+            ${Components.statusItem('Qdrant', qdrantStatus, qdrantBadge)}
             ${readinessData.collection_info ? Components.statusItem('Collection', readinessData.collection_info.name, 'bg-info text-dark') : ''}
-            ${readinessData.collection_info ? Components.statusItem('Points Count', readinessData.collection_info.points_count.toString(), 'bg-primary') : ''}
+            ${readinessData.collection_info ? Components.statusItem('Vectors', readinessData.collection_info.points_count.toString(), 'bg-primary') : ''}
         `;
     }
 
     lastUpdated.textContent = new Date().toLocaleTimeString();
-    setButtonLoading(refreshBtn, false);
+    if (refreshBtn) refreshBtn.disabled = false;
 }
 
 /**
- * Initialize collection info tab
+ * Collection Info Sidebar Stats
  */
 function initializeCollectionInfo() {
-    document.getElementById('refreshInfoBtn').addEventListener('click', refreshCollectionInfo);
+    document.getElementById('refreshInfoBtn')?.addEventListener('click', refreshCollectionInfo);
 }
 
 async function refreshCollectionInfo() {
     const content = document.getElementById('collectionInfoContent');
-    const refreshBtn = document.getElementById('refreshInfoBtn');
-
-    if (refreshBtn) {
-        setButtonLoading(refreshBtn, true, 'Refreshing...');
-    }
-
-    content.innerHTML = `<div class="col-12">${Components.loadingSpinner()}</div>`;
+    const docCountEl = document.getElementById('docCount');
 
     const { data, error } = await apiClient.getCollectionInfo();
 
     if (error) {
-        content.innerHTML = `<div class="col-12">${Components.errorAlert(error)}</div>`;
-    } else {
-        const formattedStatus = data.status.charAt(0).toUpperCase() + data.status.slice(1);
-
-        content.innerHTML = `
-            <div class="col-md-4">
-                ${Components.collectionStat(data.collection_name, 'Collection Name')}
-            </div>
-            <div class="col-md-4">
-                ${Components.collectionStat(data.total_documents.toString(), 'Total Vectors')}
-            </div>
-            <div class="col-md-4">
-                ${Components.collectionStat(formattedStatus, 'Index Status')}
-            </div>
-        `;
-
-        document.getElementById('docCount').textContent = data.total_documents;
+        if (content) content.innerHTML = '';
+        if (docCountEl) docCountEl.textContent = '-';
+        return;
     }
 
-    if (refreshBtn) {
-        setButtonLoading(refreshBtn, false);
+    if (docCountEl) docCountEl.textContent = data.total_documents;
+
+    if (content) {
+        const formattedStatus = data.status.charAt(0).toUpperCase() + data.status.slice(1);
+        content.innerHTML = `
+            <div class="mini-stat-box">
+                <div class="mini-stat-val" title="${escapeHtml(data.collection_name)}">${escapeHtml(data.collection_name)}</div>
+                <div class="mini-stat-lbl">Collection</div>
+            </div>
+            <div class="mini-stat-box">
+                <div class="mini-stat-val">${escapeHtml(formattedStatus)}</div>
+                <div class="mini-stat-lbl">Qdrant Index</div>
+            </div>
+        `;
     }
 }
 
 /**
- * Initialize health check polling
+ * Health check polling
  */
 function initializeHealthCheck() {
     updateHealthIndicator();
@@ -577,50 +564,20 @@ function initializeHealthCheck() {
 async function updateHealthIndicator() {
     const healthStatus = document.getElementById('healthStatus');
 
-    healthStatus.innerHTML = `
-        <span class="status-dot checking"></span>
-        <span class="fw-semibold">Checking...</span>
-    `;
-
     const { data, error } = await apiClient.readinessCheck();
 
     if (error) {
         healthStatus.innerHTML = `
             <span class="status-dot unhealthy"></span>
-            <span class="fw-semibold">Unhealthy</span>
+            <span>Offline</span>
         `;
     } else {
         const isHealthy = data.status === 'ready' && data.qdrant_connected;
-        const statusClass = isHealthy ? 'healthy' : 'unhealthy';
-        const statusText = isHealthy ? 'Live' : 'Degraded';
-
         healthStatus.innerHTML = `
-            <span class="status-dot ${statusClass}"></span>
-            <span class="fw-semibold">${statusText}</span>
+            <span class="status-dot ${isHealthy ? 'healthy' : 'unhealthy'}"></span>
+            <span>${isHealthy ? 'System Live' : 'Degraded'}</span>
         `;
     }
-}
-
-/**
- * Setup tab event listeners
- */
-function setupTabListeners() {
-    const tabs = document.querySelectorAll('[data-bs-toggle="tab"]');
-
-    tabs.forEach(tab => {
-        tab.addEventListener('shown.bs.tab', (e) => {
-            const targetId = e.target.getAttribute('data-bs-target');
-
-            document.getElementById('quickStepUpload')?.classList.toggle('active', targetId === '#documents');
-            document.getElementById('quickStepAsk')?.classList.toggle('active', targetId === '#qa');
-
-            if (targetId === '#status') {
-                refreshStatusInfo();
-            } else if (targetId === '#info') {
-                refreshCollectionInfo();
-            }
-        });
-    });
 }
 
 window.addEventListener('beforeunload', () => {

@@ -4,19 +4,110 @@
 
 const Components = {
     /**
-     * Create source accordion HTML with unique IDs per query turn
-     * @param {Array} sources - Array of source documents
-     * @returns {string} Accordion HTML
+     * Safely render lightweight markdown (after HTML escaping)
+     * @param {string} rawText - Model output text
+     * @returns {string} Safe HTML string
      */
-    sourceAccordion(sources) {
-        if (!sources || sources.length === 0) {
-            return '<div class="empty-state py-3"><p class="text-muted-theme small mb-0">No sources available</p></div>';
-        }
+    formatMarkdown(rawText) {
+        if (!rawText) return '';
+        let text = escapeHtml(rawText);
+
+        // Fenced code blocks
+        text = text.replace(/```([\w-]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
+            return `<pre><code>${code.trim()}</code></pre>`;
+        });
+
+        // Inline code
+        text = text.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+
+        // Bold
+        text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+        // Headings
+        text = text.replace(/^### (.+)$/gm, '<h6 class="fw-bold mt-3 mb-1">$1</h6>');
+        text = text.replace(/^## (.+)$/gm, '<h5 class="fw-bold mt-3 mb-1">$1</h5>');
+
+        // Bullet lists (group consecutive lines starting with - or *)
+        text = text.replace(/(?:^(?:- |\* ).+(?:\n|$))+/gm, (block) => {
+            const items = block
+                .trim()
+                .split('\n')
+                .map((line) => `<li>${line.replace(/^(?:- |\* )/, '')}</li>`)
+                .join('');
+            return `<ul class="ps-3 my-2">${items}</ul>`;
+        });
+
+        // Numbered lists
+        text = text.replace(/(?:^\d+\. .+(?:\n|$))+/gm, (block) => {
+            const items = block
+                .trim()
+                .split('\n')
+                .map((line) => `<li>${line.replace(/^\d+\. /, '')}</li>`)
+                .join('');
+            return `<ol class="ps-3 my-2">${items}</ol>`;
+        });
+
+        // Paragraphs for remaining double newlines
+        const parts = text.split(/\n{2,}/);
+        return parts
+            .map((part) => {
+                const trimmed = part.trim();
+                if (!trimmed) return '';
+                if (/^<(pre|ul|ol|h5|h6)/.test(trimmed)) return trimmed;
+                return `<p class="mb-2">${trimmed.replace(/\n/g, '<br>')}</p>`;
+            })
+            .join('');
+    },
+
+    /**
+     * Thinking shimmer skeleton
+     * @param {string} label - Status label
+     * @returns {string} Skeleton HTML
+     */
+    thinkingSkeleton(label = 'Retrieving relevant context...') {
+        return `
+            <div class="ai-card-header">
+                <span class="ai-role-label"><i class="bi bi-stars me-1"></i>${escapeHtml(label)}</span>
+            </div>
+            <div class="skeleton-stack">
+                <div class="skeleton-line" style="width: 92%"></div>
+                <div class="skeleton-line" style="width: 78%"></div>
+                <div class="skeleton-line" style="width: 60%"></div>
+            </div>
+        `;
+    },
+
+    /**
+     * Source citation pills + collapsible accordion
+     * @param {Array} sources - Source documents
+     * @returns {string} Sources HTML
+     */
+    sourcesPanel(sources) {
+        if (!sources || sources.length === 0) return '';
 
         const uid = `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-        const accordionItems = sources.map((source, index) => {
-            const sourceTitle = source.metadata?.source || source.metadata?.filename || 'Uploaded Document';
+        const pills = sources.map((source, index) => {
+            const title = source.metadata?.source || source.metadata?.filename || `Source ${index + 1}`;
+            const shortTitle = title.split(/[/\\]/).pop();
+            const page = source.metadata?.page !== undefined ? ` · p.${source.metadata.page}` : '';
+            const score = source.relevance_score !== undefined
+                ? ` (${(source.relevance_score * 100).toFixed(0)}%)`
+                : '';
+
+            return `
+                <button type="button"
+                        class="citation-pill js-open-citation"
+                        data-target="#${uid}-c-${index}">
+                    <span class="citation-idx">${index + 1}</span>
+                    <span>${escapeHtml(truncateText(shortTitle, 26))}${escapeHtml(page)}${escapeHtml(score)}</span>
+                </button>
+            `;
+        }).join('');
+
+        const items = sources.map((source, index) => {
+            const title = source.metadata?.source || source.metadata?.filename || 'Uploaded Document';
+            const shortTitle = title.split(/[/\\]/).pop();
             const page = source.metadata?.page !== undefined ? ` · Page ${source.metadata.page}` : '';
             const scoreBadge = source.relevance_score !== undefined
                 ? `<span class="badge bg-info text-dark ms-auto me-2">${(source.relevance_score * 100).toFixed(1)}% match</span>`
@@ -30,24 +121,24 @@ const Components = {
             return `
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="${uid}-h-${index}">
-                        <button class="accordion-button ${index !== 0 ? 'collapsed' : ''}"
+                        <button class="accordion-button collapsed"
                                 type="button"
                                 data-bs-toggle="collapse"
                                 data-bs-target="#${uid}-c-${index}"
-                                aria-expanded="${index === 0 ? 'true' : 'false'}"
+                                aria-expanded="false"
                                 aria-controls="${uid}-c-${index}">
-                            <i class="bi bi-file-earmark-text me-2 text-info"></i>
-                            <span>${escapeHtml(sourceTitle)}${escapeHtml(page)}</span>
+                            <span class="citation-idx me-2">${index + 1}</span>
+                            <span>${escapeHtml(shortTitle)}${escapeHtml(page)}</span>
                             ${scoreBadge}
                         </button>
                     </h2>
                     <div id="${uid}-c-${index}"
-                         class="accordion-collapse collapse ${index === 0 ? 'show' : ''}"
+                         class="accordion-collapse collapse"
                          aria-labelledby="${uid}-h-${index}"
                          data-bs-parent="#${uid}">
                         <div class="accordion-body">
                             <pre class="source-content">${escapeHtml(source.content)}</pre>
-                            <div class="source-metadata">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
                                 <div>${metadata}</div>
                                 <button type="button" class="copy-btn js-copy-text" data-copy-target="prev-pre">
                                     <i class="bi bi-clipboard me-1"></i>Copy excerpt
@@ -60,27 +151,30 @@ const Components = {
         }).join('');
 
         return `
-            <div class="accordion" id="${uid}">
-                ${accordionItems}
+            <div class="citation-pills">
+                ${pills}
+            </div>
+            <div class="sources-drawer">
+                <div class="accordion" id="${uid}">
+                    ${items}
+                </div>
             </div>
         `;
     },
 
     /**
-     * Create evaluation display HTML with visual progress gauges
+     * Render RAGAS quality gauges
      * @param {Object} evaluation - Evaluation scores
-     * @returns {string} Evaluation HTML
+     * @returns {string} HTML
      */
     evaluationDisplay(evaluation) {
         if (!evaluation) return '';
 
         if (evaluation.error) {
             return `
-                <div class="evaluation-section">
-                    <div class="alert alert-warning mb-0" role="alert">
-                        <i class="bi bi-exclamation-triangle me-2"></i>
-                        <strong>Evaluation notice:</strong> ${escapeHtml(evaluation.error)}
-                    </div>
+                <div class="alert alert-warning mt-3 mb-0 py-2 small" role="alert">
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+                    <strong>Evaluation notice:</strong> ${escapeHtml(evaluation.error)}
                 </div>
             `;
         }
@@ -88,46 +182,32 @@ const Components = {
         const evalTime = evaluation.evaluation_time_ms;
 
         return `
-            <div class="evaluation-section">
-                <div class="evaluation-card">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <div class="card-title mb-0">
-                            <i class="bi bi-bar-chart-fill text-info me-2"></i>
-                            RAGAS Quality Metrics
-                        </div>
-                        ${evalTime ? `<span class="text-muted-theme small">Evaluated in ${formatProcessingTime(evalTime)}</span>` : ''}
+            <div class="evaluation-card">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-bold"><i class="bi bi-bar-chart-fill text-info me-1"></i> RAGAS Quality Metrics</span>
+                    ${evalTime ? `<span class="text-muted-xs">${formatProcessingTime(evalTime)}</span>` : ''}
+                </div>
+                <div class="row g-2">
+                    <div class="col-sm-6">
+                        ${this.metricBadge('Faithfulness', evaluation.faithfulness, 'Factual consistency with retrieved context')}
                     </div>
-                    <div class="row g-3 mt-1">
-                        <div class="col-md-6">
-                            ${this.metricBadge('Faithfulness', evaluation.faithfulness, 'Measures how factually consistent the answer is with the retrieved source chunks')}
-                        </div>
-                        <div class="col-md-6">
-                            ${this.metricBadge('Answer Relevancy', evaluation.answer_relevancy, 'Measures how directly the answer addresses your question')}
-                        </div>
+                    <div class="col-sm-6">
+                        ${this.metricBadge('Answer Relevancy', evaluation.answer_relevancy, 'How directly the answer addresses the question')}
                     </div>
                 </div>
             </div>
         `;
     },
 
-    /**
-     * Create metric gauge HTML
-     * @param {string} label - Metric label
-     * @param {number|null} score - Metric score (0-1)
-     * @param {string} tooltip - Tooltip text
-     * @returns {string} Metric gauge HTML
-     */
     metricBadge(label, score, tooltip) {
         if (score === null || score === undefined || Number.isNaN(score)) {
             return `
-                <div class="metric-gauge" data-bs-toggle="tooltip" data-bs-placement="top" title="${escapeHtml(tooltip)}">
+                <div class="metric-gauge" data-bs-toggle="tooltip" title="${escapeHtml(tooltip)}">
                     <div class="d-flex justify-content-between align-items-center">
-                        <span class="small fw-semibold">${escapeHtml(label)} <i class="bi bi-info-circle ms-1 text-muted-theme"></i></span>
+                        <span class="text-muted-xs fw-semibold">${escapeHtml(label)}</span>
                         <span class="badge bg-secondary">N/A</span>
                     </div>
-                    <div class="progress">
-                        <div class="progress-bar bg-secondary" style="width: 0%"></div>
-                    </div>
+                    <div class="progress"><div class="progress-bar bg-secondary" style="width: 0%"></div></div>
                 </div>
             `;
         }
@@ -136,77 +216,76 @@ const Components = {
         const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
 
         return `
-            <div class="metric-gauge" data-bs-toggle="tooltip" data-bs-placement="top" title="${escapeHtml(tooltip)}">
+            <div class="metric-gauge" data-bs-toggle="tooltip" title="${escapeHtml(tooltip)}">
                 <div class="d-flex justify-content-between align-items-center">
-                    <span class="small fw-semibold">${escapeHtml(label)} <i class="bi bi-info-circle ms-1 text-muted-theme"></i></span>
-                    <span class="badge bg-${color}">${score.toFixed(3)} (${pct}%)</span>
+                    <span class="text-muted-xs fw-semibold">${escapeHtml(label)}</span>
+                    <span class="badge bg-${color}">${score.toFixed(2)} (${pct}%)</span>
                 </div>
                 <div class="progress">
-                    <div class="progress-bar bg-${color}" role="progressbar" style="width: ${pct}%" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"></div>
+                    <div class="progress-bar bg-${color}" style="width: ${pct}%"></div>
                 </div>
             </div>
         `;
     },
 
     /**
-     * Create loading spinner HTML
-     * @param {string} message - Loading message
-     * @returns {string} Spinner HTML
+     * Render completed assistant answer card
+     * @param {Object} queryResult - Response from /query
+     * @returns {string} Card inner HTML
      */
-    loadingSpinner(message = 'Loading...') {
+    answerCard(queryResult) {
+        const latency = queryResult.processing_time_ms
+            ? `<span class="text-muted-xs"><i class="bi bi-lightning-charge text-info"></i> ${formatProcessingTime(queryResult.processing_time_ms)}</span>`
+            : '';
+
         return `
-            <div class="text-center py-4">
-                <div class="spinner-border text-info" role="status">
-                    <span class="visually-hidden">Loading...</span>
+            <div class="ai-card-header">
+                <span class="ai-role-label"><i class="bi bi-stars me-1"></i>Assistant</span>
+                <div class="d-flex align-items-center gap-2">
+                    ${latency}
+                    <button type="button" class="copy-btn js-copy-text" data-copy-target="answer" data-raw-text="${escapeHtml(queryResult.answer)}">
+                        <i class="bi bi-clipboard me-1"></i>Copy
+                    </button>
                 </div>
-                <div class="mt-2 text-muted-theme small">${escapeHtml(message)}</div>
             </div>
+            <div class="answer-markdown">${this.formatMarkdown(queryResult.answer)}</div>
+            ${this.sourcesPanel(queryResult.sources)}
+            ${this.evaluationDisplay(queryResult.evaluation)}
         `;
     },
 
     /**
-     * Create empty state HTML
-     * @param {string} message - Empty state message
-     * @param {string} icon - Bootstrap icon class
-     * @returns {string} Empty state HTML
+     * Render semantic search card
+     * @param {Object} searchData - Response from /query/search
+     * @returns {string} Card inner HTML
      */
-    emptyState(message, icon = 'inbox') {
+    searchCard(searchData) {
+        const results = searchData.results || [];
         return `
-            <div class="text-center py-4 text-muted-theme">
-                <i class="bi bi-${escapeHtml(icon)} fs-2 d-block mb-2"></i>
-                <p class="mb-0">${escapeHtml(message)}</p>
+            <div class="ai-card-header">
+                <span class="ai-role-label"><i class="bi bi-search me-1"></i>Vector Search Results</span>
+                <span class="badge bg-info text-dark">${searchData.count || results.length} matches</span>
             </div>
+            ${results.length > 0
+                ? this.sourcesPanel(results)
+                : '<div class="text-muted-xs py-2">No matching chunks found in the Qdrant collection.</div>'}
         `;
     },
 
-    /**
-     * Create upload result HTML
-     * @param {Object} result - Upload result data
-     * @returns {string} Result HTML
-     */
     uploadResult(result) {
         return `
             <div class="upload-result">
-                <div class="result-title">
-                    <i class="bi bi-check-circle-fill text-success me-2"></i>
-                    Indexed in Qdrant Cloud
+                <div class="fw-semibold text-success mb-1">
+                    <i class="bi bi-check-circle-fill me-1"></i>Indexed in Qdrant
                 </div>
-                <div class="result-details">
-                    <span class="badge bg-primary"><i class="bi bi-file-earmark me-1"></i>${escapeHtml(result.filename)}</span>
-                    <span class="badge bg-info text-dark"><i class="bi bi-grid me-1"></i>${result.chunks_created} chunks</span>
-                    <span class="badge bg-secondary"><i class="bi bi-fingerprint me-1"></i>${result.document_ids?.length || 0} vectors</span>
+                <div class="d-flex flex-wrap gap-1">
+                    <span class="badge bg-primary text-truncate" style="max-width: 170px;">${escapeHtml(result.filename)}</span>
+                    <span class="badge bg-info text-dark">${result.chunks_created} chunks</span>
                 </div>
             </div>
         `;
     },
 
-    /**
-     * Create status item HTML
-     * @param {string} label - Status label
-     * @param {string} value - Status value
-     * @param {string} badgeClass - Badge color class
-     * @returns {string} Status item HTML
-     */
     statusItem(label, value, badgeClass = 'bg-secondary') {
         return `
             <div class="status-item">
@@ -216,116 +295,25 @@ const Components = {
         `;
     },
 
-    /**
-     * Create collection stat card HTML
-     * @param {string} value - Stat value
-     * @param {string} label - Stat label
-     * @returns {string} Stat card HTML
-     */
-    collectionStat(value, label) {
+    loadingSpinner(message = 'Loading...') {
         return `
-            <div class="collection-stat">
-                <div class="stat-value">${escapeHtml(value)}</div>
-                <div class="stat-label">${escapeHtml(label)}</div>
+            <div class="text-center py-3">
+                <div class="spinner-border spinner-border-sm text-info" role="status"></div>
+                <span class="ms-2 text-muted-xs">${escapeHtml(message)}</span>
             </div>
         `;
     },
 
-    /**
-     * Create streaming indicator HTML
-     * @returns {string} Streaming indicator HTML
-     */
-    streamingIndicator() {
-        return `<span class="streaming-indicator"></span>`;
-    },
-
-    /**
-     * Create cursor for streaming text
-     * @returns {string} Cursor HTML
-     */
     streamingCursor() {
         return `<span class="streaming-cursor"></span>`;
     },
 
-    /**
-     * Create answer display HTML
-     * @param {Object} queryResult - Query result object
-     * @returns {string} Answer display HTML
-     */
-    answerDisplay(queryResult) {
-        const processingTimeHtml = queryResult.processing_time_ms
-            ? `<span class="badge bg-secondary">
-                    <i class="bi bi-lightning-charge me-1"></i>
-                    ${formatProcessingTime(queryResult.processing_time_ms)}
-               </span>`
-            : '';
-
-        return `
-            <div class="answer-card">
-                <div class="answer-header">
-                    <p class="question-text">
-                        <i class="bi bi-chat-right-quote me-2 text-info"></i>${escapeHtml(queryResult.question)}
-                    </p>
-                    <div class="d-flex align-items-center gap-2">
-                        ${processingTimeHtml}
-                        <button type="button" class="copy-btn js-copy-text" data-copy-target="answer">
-                            <i class="bi bi-clipboard me-1"></i>Copy
-                        </button>
-                    </div>
-                </div>
-                <div class="answer-text">${escapeHtml(queryResult.answer)}</div>
-            </div>
-        `;
-    },
-
-    /**
-     * Create search-only results HTML
-     * @param {Object} searchData - Search response from /query/search
-     * @returns {string} Search results HTML
-     */
-    searchResultsDisplay(searchData) {
-        const results = searchData.results || [];
-        return `
-            <div class="answer-card">
-                <div class="answer-header">
-                    <p class="question-text">
-                        <i class="bi bi-search me-2 text-info"></i>Semantic Search: ${escapeHtml(searchData.query)}
-                    </p>
-                    <span class="badge bg-info text-dark">${searchData.count || results.length} matches</span>
-                </div>
-                ${results.length > 0
-                    ? this.sourceAccordion(results)
-                    : this.emptyState('No matching chunks found in the vector collection.', 'search')}
-            </div>
-        `;
-    },
-
-    /**
-     * Create error alert HTML
-     * @param {string} error - Error message
-     * @returns {string} Error alert HTML
-     */
     errorAlert(error) {
         return `
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="bi bi-exclamation-triangle me-2"></i>
+            <div class="alert alert-danger alert-dismissible fade show mb-0 small" role="alert">
+                <i class="bi bi-exclamation-triangle me-1"></i>
                 <strong>Error:</strong> ${escapeHtml(error)}
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        `;
-    },
-
-    /**
-     * Create success alert HTML
-     * @param {string} message - Success message
-     * @returns {string} Success alert HTML
-     */
-    successAlert(message) {
-        return `
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="bi bi-check-circle me-2"></i>
-                ${escapeHtml(message)}
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                <button type="button" class="btn-close btn-close-sm" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
         `;
     }
